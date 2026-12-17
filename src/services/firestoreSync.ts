@@ -1,0 +1,706 @@
+import {
+  collection,
+  deleteField,
+  doc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { SEED_DATABASE } from '../data/seedData';
+import {
+  AlertaEncaminhamento,
+  ContratoUnidade,
+  DashboardDatabase,
+  DashboardUnitDatabase,
+  IndicadorMeta,
+  OuvidoriaRegistro,
+  ProducaoEspecialidade,
+  ProducaoMedica,
+  Sazonalidade,
+} from '../types/dashboard';
+import { OperationType, db, handleFirestoreError } from '../firebase';
+import {
+  deleteContractFileFromCloud,
+  syncPendingLocalContractFilesForUnit,
+} from './contractFiles';
+import { DEFAULT_UNIT_ID } from './storage';
+
+export interface MultiUnitCloudLoadResult {
+  initialized: boolean;
+  units: DashboardUnitDatabase[];
+}
+
+function clampStr(value: string | undefined, max: number): string {
+  const safe = (value ?? '').trim();
+  return safe.length > max ? safe.slice(0, max) : safe;
+}
+
+function clampNum(value: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return n;
+}
+
+function sanitizeId(id: string): string {
+  const cleaned = id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  return cleaned || `doc_${Date.now()}`;
+}
+
+function sanitizeSazonalidade(s: Sazonalidade) {
+  return {
+    id: sanitizeId(s.id),
+    nome: clampStr(s.nome, 160) || 'Período Sazonal',
+    data_inicio: clampStr(s.data_inicio, 10),
+    data_fim: clampStr(s.data_fim, 10),
+    descricao: clampStr(s.descricao, 500),
+    cor_destaque: /^#[0-9a-fA-F]{6}$/.test(s.cor_destaque) ? s.cor_destaque : '#0D9488',
+    publico: true,
+  };
+}
+
+function sanitizeIndicador(i: IndicadorMeta, forUpdate = false) {
+  const base: Record<string, unknown> = {
+    id: sanitizeId(i.id),
+    data_referencia: clampStr(i.data_referencia, 10),
+    modulo: ['resumo', 'mensal', 'educacao'].includes(i.modulo) ? i.modulo : 'resumo',
+    nome: clampStr(i.nome, 200) || 'Indicador',
+    categoria: clampStr(i.categoria, 100) || 'Geral',
+    valor_realizado: clampNum(i.valor_realizado),
+    meta: clampNum(i.meta),
+    unidade: clampStr(i.unidade, 60) || 'atendimentos',
+    publico: true,
+  };
+  const obs = clampStr(i.observacao, 1000);
+  if (obs) {
+    base.observacao = obs;
+  } else if (forUpdate) {
+    base.observacao = deleteField();
+  }
+  return base;
+}
+
+function sanitizeProducaoEsp(p: ProducaoEspecialidade, forUpdate = false) {
+  const base: Record<string, unknown> = {
+    id: sanitizeId(p.id),
+    data_referencia: clampStr(p.data_referencia, 10),
+    tipo: ['assistencial', 'especialidade', 'diagnostico'].includes(p.tipo)
+      ? p.tipo
+      : 'especialidade',
+    servico: clampStr(p.servico, 200) || 'Serviço',
+    realizados: clampNum(p.realizados),
+    meta: clampNum(p.meta),
+    vagas_ofertadas: clampNum(p.vagas_ofertadas),
+    agendados: clampNum(p.agendados),
+    publico: true,
+  };
+  const obs = clampStr(p.observacao, 1000);
+  if (obs) {
+    base.observacao = obs;
+  } else if (forUpdate) {
+    base.observacao = deleteField();
+  }
+  return base;
+}
+
+function sanitizeProducaoMed(m: ProducaoMedica) {
+  return {
+    id: sanitizeId(m.id),
+    data_referencia: clampStr(m.data_referencia, 10),
+    especialidade: clampStr(m.especialidade, 120) || 'Clínica Médica',
+    nome_profissional: clampStr(m.nome_profissional, 160) || 'Profissional',
+    quantidade_realizada: clampNum(m.quantidade_realizada),
+    meta_referencia: clampNum(m.meta_referencia),
+    detalhamento: clampStr(m.detalhamento, 500),
+    publico: true,
+  };
+}
+
+function sanitizeOuvidoria(o: OuvidoriaRegistro, forUpdate = false) {
+  const base: Record<string, unknown> = {
+    id: sanitizeId(o.id),
+    data_referencia: clampStr(o.data_referencia, 10),
+    muito_satisfatorio: clampNum(o.muito_satisfatorio),
+    satisfatorio: clampNum(o.satisfatorio),
+    regular: clampNum(o.regular),
+    ruim: clampNum(o.ruim),
+    criticas_recorrentes: (o.criticas_recorrentes || [])
+      .slice(0, 30)
+      .map((x) => clampStr(x, 300))
+      .filter(Boolean),
+    pontos_elogiados: (o.pontos_elogiados || [])
+      .slice(0, 30)
+      .map((x) => clampStr(x, 300))
+      .filter(Boolean),
+    publico: true,
+  };
+  const analise = clampStr(o.analise, 1500);
+  if (analise) {
+    base.analise = analise;
+  } else if (forUpdate) {
+    base.analise = deleteField();
+  }
+  return base;
+}
+
+function sanitizeAlerta(a: AlertaEncaminhamento) {
+  return {
+    id: sanitizeId(a.id),
+    data_referencia: clampStr(a.data_referencia, 10),
+    prioridade: ['critica', 'alta', 'moderada', 'informativa'].includes(a.prioridade)
+      ? a.prioridade
+      : 'moderada',
+    titulo: clampStr(a.titulo, 220) || 'Alerta',
+    descricao: clampStr(a.descricao, 2000),
+    responsavel: clampStr(a.responsavel, 160) || 'Gerência UPA',
+    status_deliberacao: ['pendente', 'em_andamento', 'deliberado', 'resolvido'].includes(
+      a.status_deliberacao
+    )
+      ? a.status_deliberacao
+      : 'pendente',
+    publico: true,
+  };
+}
+
+function sanitizeContrato(c: ContratoUnidade, forUpdate = false) {
+  const cleanCnpj = clampStr(c.cnpj, 24);
+  const safeCnpj = cleanCnpj.length >= 11 ? cleanCnpj : '00.000.000/0000-00';
+  const ordem = Math.min(100, Math.max(1, Math.round(Number(c.ordem_renovacao) || 1)));
+
+  const base: Record<string, unknown> = {
+    id: sanitizeId(c.id),
+    nome_fantasia: clampStr(c.nome_fantasia, 200) || 'Contratada',
+    cnpj: safeCnpj,
+    valor: clampNum(c.valor),
+    data_inicio: clampStr(c.data_inicio, 10),
+    data_fim: clampStr(c.data_fim, 10),
+    ordem_renovacao: ordem,
+    publico: true,
+  };
+
+  const setOptStr = (key: string, val: string | undefined, max: number) => {
+    const cleaned = clampStr(val, max);
+    if (cleaned) {
+      base[key] = cleaned;
+    } else if (forUpdate) {
+      base[key] = deleteField();
+    }
+  };
+
+  setOptStr('objeto', c.objeto, 500);
+  if (c.contrato_mae_id && c.contrato_mae_id.trim()) {
+    base.contrato_mae_id = sanitizeId(c.contrato_mae_id);
+  } else if (forUpdate) {
+    base.contrato_mae_id = deleteField();
+  }
+  setOptStr('contrato_mae_rotulo', c.contrato_mae_rotulo, 260);
+  setOptStr('arquivo_nome', c.arquivo_nome, 255);
+  setOptStr('arquivo_tipo', c.arquivo_tipo, 120);
+
+  if (typeof c.arquivo_tamanho === 'number' && c.arquivo_tamanho >= 0) {
+    base.arquivo_tamanho = clampNum(c.arquivo_tamanho);
+  } else if (forUpdate) {
+    base.arquivo_tamanho = deleteField();
+  }
+
+  if (typeof c.arquivo_partes === 'number' && c.arquivo_partes >= 0) {
+    base.arquivo_partes = Math.min(25, Math.max(0, Math.round(c.arquivo_partes)));
+  } else if (forUpdate) {
+    base.arquivo_partes = deleteField();
+  }
+
+  setOptStr('observacao', c.observacao, 1000);
+
+  return base;
+}
+
+function sanitizeUnitPayload(unitDb: DashboardUnitDatabase, uid: string, isCreate: boolean) {
+  const analises = unitDb.analises_gestao;
+  const payload: Record<string, unknown> = {
+    unidade: {
+      nome: clampStr(unitDb.unidade.nome, 200) || SEED_DATABASE.unidade.nome,
+      gestora: clampStr(unitDb.unidade.gestora, 200) || SEED_DATABASE.unidade.gestora,
+      municipio: clampStr(unitDb.unidade.municipio, 160) || SEED_DATABASE.unidade.municipio,
+      competencia_destaque:
+        clampStr(unitDb.unidade.competencia_destaque, 80) ||
+        SEED_DATABASE.unidade.competencia_destaque,
+    },
+    meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitDb.meta_ouvidoria_pct) || 80)),
+    chart_preferences: { ...SEED_DATABASE.chart_preferences, ...unitDb.chart_preferences },
+    analises_gestao: {
+      resumo_executivo: clampStr(analises.resumo_executivo, 3000),
+      visao_mensal: clampStr(analises.visao_mensal, 3000),
+      producao_assistencial: clampStr(analises.producao_assistencial, 3000),
+      servicos_agenda: clampStr(analises.servicos_agenda, 3000),
+      producao_medica: clampStr(analises.producao_medica, 3000),
+      ouvidoria: clampStr(analises.ouvidoria, 3000),
+      educacao_permanente: clampStr(analises.educacao_permanente, 3000),
+      alertas_encaminhamentos: clampStr(analises.alertas_encaminhamentos, 3000),
+    },
+    inicializado: true,
+    publico: true,
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (isCreate) {
+    payload.id = sanitizeId(unitDb.id);
+    payload.createdBy = uid;
+    payload.createdAt = serverTimestamp();
+  }
+
+  return payload;
+}
+
+async function fetchPublicCollection<T>(path: string, maxDocs = 500): Promise<T[]> {
+  try {
+    const q = query(collection(db, path), where('publico', '==', true), limit(maxDocs));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as T);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+function stripCloudMeta<T extends Record<string, unknown>>(docData: T): T {
+  const clone = { ...docData };
+  delete clone.createdBy;
+  delete clone.createdAt;
+  delete clone.updatedAt;
+  delete clone.updatedBy;
+  delete clone.publico;
+  return clone;
+}
+
+export async function loadAllUnitsFromCloud(): Promise<MultiUnitCloudLoadResult> {
+  const unitDocs = await fetchPublicCollection<
+    DashboardUnitDatabase & { inicializado?: boolean }
+  >('unidades', 50);
+
+  const validUnits = unitDocs.filter((u) => u && u.inicializado);
+  if (validUnits.length === 0) {
+    return { initialized: false, units: [] };
+  }
+
+  const sortByDateDesc = <T extends { data_referencia: string }>(arr: T[]) =>
+    [...arr].sort((a, b) => b.data_referencia.localeCompare(a.data_referencia));
+
+  const hydrated = await Promise.all(
+    validUnits.map(async (uDoc) => {
+      const unitId = sanitizeId(uDoc.id || DEFAULT_UNIT_ID);
+      const prefix = `unidades/${unitId}`;
+      const [
+        sazonalidadesRaw,
+        indicadoresRaw,
+        especialidadesRaw,
+        medicaRaw,
+        ouvidoriaRaw,
+        alertasRaw,
+        contratosRaw,
+      ] = await Promise.all([
+        fetchPublicCollection<Sazonalidade & Record<string, unknown>>(`${prefix}/sazonalidades`),
+        fetchPublicCollection<IndicadorMeta & Record<string, unknown>>(
+          `${prefix}/indicadores_meta`
+        ),
+        fetchPublicCollection<ProducaoEspecialidade & Record<string, unknown>>(
+          `${prefix}/producao_especialidades`
+        ),
+        fetchPublicCollection<ProducaoMedica & Record<string, unknown>>(
+          `${prefix}/producao_medica`
+        ),
+        fetchPublicCollection<OuvidoriaRegistro & Record<string, unknown>>(`${prefix}/ouvidoria`),
+        fetchPublicCollection<AlertaEncaminhamento & Record<string, unknown>>(
+          `${prefix}/alertas_encaminhamentos`
+        ),
+        fetchPublicCollection<ContratoUnidade & Record<string, unknown>>(`${prefix}/contratos`),
+      ]);
+
+      const unitObj: DashboardUnitDatabase = {
+        id: unitId,
+        version: SEED_DATABASE.version,
+        unidade: {
+          ...SEED_DATABASE.unidade,
+          ...(uDoc.unidade || {}),
+        },
+        meta_ouvidoria_pct:
+          typeof uDoc.meta_ouvidoria_pct === 'number'
+            ? uDoc.meta_ouvidoria_pct
+            : SEED_DATABASE.meta_ouvidoria_pct,
+        chart_preferences: {
+          ...SEED_DATABASE.chart_preferences,
+          ...(uDoc.chart_preferences || {}),
+        },
+        analises_gestao: {
+          ...SEED_DATABASE.analises_gestao,
+          ...(uDoc.analises_gestao || {}),
+        },
+        sazonalidades: sazonalidadesRaw.map(stripCloudMeta),
+        indicadores_meta: sortByDateDesc(indicadoresRaw.map(stripCloudMeta)),
+        producao_especialidades: sortByDateDesc(especialidadesRaw.map(stripCloudMeta)),
+        producao_medica: sortByDateDesc(medicaRaw.map(stripCloudMeta)),
+        ouvidoria: sortByDateDesc(ouvidoriaRaw.map(stripCloudMeta)),
+        alertas_encaminhamentos: sortByDateDesc(alertasRaw.map(stripCloudMeta)),
+        contratos: [...contratosRaw.map(stripCloudMeta)].sort((a, b) =>
+          a.data_fim.localeCompare(b.data_fim)
+        ),
+      };
+
+      return unitObj;
+    })
+  );
+
+  hydrated.sort((a, b) => {
+    if (a.id === DEFAULT_UNIT_ID) return -1;
+    if (b.id === DEFAULT_UNIT_ID) return 1;
+    return a.unidade.nome.localeCompare(b.unidade.nome, 'pt-BR');
+  });
+
+  return { initialized: true, units: hydrated };
+}
+
+type BatchOp = (batch: ReturnType<typeof writeBatch>) => void;
+
+async function commitBatchedOps(ops: BatchOp[], pathForError: string): Promise<void> {
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const chunk = ops.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((fn) => fn(batch));
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, pathForError);
+    }
+  }
+}
+
+async function buildPublishUnitOps(
+  unitDb: DashboardUnitDatabase,
+  uid: string,
+  unitExistsInCloud: boolean
+): Promise<BatchOp[]> {
+  const unitId = sanitizeId(unitDb.id);
+  const prefix = `unidades/${unitId}`;
+
+  const [
+    existingSaz,
+    existingInd,
+    existingEsp,
+    existingMed,
+    existingOuv,
+    existingAl,
+    existingContratos,
+  ] = unitExistsInCloud
+    ? await Promise.all([
+        fetchPublicCollection<{ id: string }>(`${prefix}/sazonalidades`),
+        fetchPublicCollection<{ id: string }>(`${prefix}/indicadores_meta`),
+        fetchPublicCollection<{ id: string }>(`${prefix}/producao_especialidades`),
+        fetchPublicCollection<{ id: string }>(`${prefix}/producao_medica`),
+        fetchPublicCollection<{ id: string }>(`${prefix}/ouvidoria`),
+        fetchPublicCollection<{ id: string }>(`${prefix}/alertas_encaminhamentos`),
+        fetchPublicCollection<{ id: string }>(`${prefix}/contratos`),
+      ])
+    : [[], [], [], [], [], [], []];
+
+  const ops: BatchOp[] = [];
+  const unitRef = doc(db, 'unidades', unitId);
+
+  if (unitExistsInCloud) {
+    ops.push((b) => b.update(unitRef, sanitizeUnitPayload(unitDb, uid, false)));
+  } else {
+    ops.push((b) => b.set(unitRef, sanitizeUnitPayload(unitDb, uid, true)));
+  }
+
+  const syncSub = <T extends { id: string }>(
+    subName: string,
+    existingItems: { id: string }[],
+    nextItems: T[],
+    sanitizerCreate: (item: T) => Record<string, unknown>,
+    sanitizerUpdate: (item: T) => Record<string, unknown>
+  ) => {
+    const colPath = `${prefix}/${subName}`;
+    const existingSet = new Set(existingItems.map((x) => x.id));
+    const nextMap = new Map(nextItems.map((x) => [sanitizeId(x.id), x]));
+
+    existingItems.forEach((oldItem) => {
+      if (!nextMap.has(oldItem.id)) {
+        ops.push((b) => b.delete(doc(db, colPath, oldItem.id)));
+      }
+    });
+
+    nextItems.forEach((item) => {
+      const safeId = sanitizeId(item.id);
+      const ref = doc(db, colPath, safeId);
+      if (existingSet.has(safeId)) {
+        const updatePayload = sanitizerUpdate({ ...item, id: safeId });
+        delete updatePayload.id;
+        ops.push((b) =>
+          b.update(ref, {
+            ...updatePayload,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } else {
+        ops.push((b) =>
+          b.set(ref, {
+            ...sanitizerCreate({ ...item, id: safeId }),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+  };
+
+  syncSub(
+    'sazonalidades',
+    existingSaz,
+    unitDb.sazonalidades,
+    sanitizeSazonalidade,
+    sanitizeSazonalidade
+  );
+  syncSub(
+    'indicadores_meta',
+    existingInd,
+    unitDb.indicadores_meta,
+    (x) => sanitizeIndicador(x, false),
+    (x) => sanitizeIndicador(x, true)
+  );
+  syncSub(
+    'producao_especialidades',
+    existingEsp,
+    unitDb.producao_especialidades,
+    (x) => sanitizeProducaoEsp(x, false),
+    (x) => sanitizeProducaoEsp(x, true)
+  );
+  syncSub(
+    'producao_medica',
+    existingMed,
+    unitDb.producao_medica,
+    sanitizeProducaoMed,
+    sanitizeProducaoMed
+  );
+  syncSub(
+    'ouvidoria',
+    existingOuv,
+    unitDb.ouvidoria,
+    (x) => sanitizeOuvidoria(x, false),
+    (x) => sanitizeOuvidoria(x, true)
+  );
+  syncSub(
+    'alertas_encaminhamentos',
+    existingAl,
+    unitDb.alertas_encaminhamentos,
+    sanitizeAlerta,
+    sanitizeAlerta
+  );
+  syncSub(
+    'contratos',
+    existingContratos,
+    unitDb.contratos || [],
+    (x) => sanitizeContrato(x, false),
+    (x) => sanitizeContrato(x, true)
+  );
+
+  return ops;
+}
+
+export async function publishAllUnitsToCloud(
+  units: DashboardUnitDatabase[],
+  uid: string
+): Promise<void> {
+  const existingUnits = await fetchPublicCollection<{ id: string }>('unidades', 50);
+  const existingIds = new Set(existingUnits.map((u) => u.id));
+  const nextIds = new Set(units.map((u) => sanitizeId(u.id)));
+
+  for (const oldId of existingIds) {
+    if (!nextIds.has(oldId)) {
+      await deleteUnitFromCloud(oldId);
+    }
+  }
+
+  for (const unit of units) {
+    const safeId = sanitizeId(unit.id);
+    const ops = await buildPublishUnitOps(unit, uid, existingIds.has(safeId));
+    await commitBatchedOps(ops, `unidades/${safeId}`);
+    if (unit.contratos && unit.contratos.length > 0) {
+      await syncPendingLocalContractFilesForUnit(safeId, unit.contratos, uid);
+    }
+  }
+}
+
+export async function syncUnitDiffToCloud(
+  prevUnit: DashboardUnitDatabase | undefined,
+  nextUnit: DashboardUnitDatabase,
+  uid: string,
+  cloudInitialized: boolean
+): Promise<void> {
+  const unitId = sanitizeId(nextUnit.id);
+  if (!cloudInitialized || !prevUnit) {
+    const existingUnits = await fetchPublicCollection<{ id: string }>('unidades', 50);
+    const existsInCloud = existingUnits.some((u) => u.id === unitId);
+    const ops = await buildPublishUnitOps(nextUnit, uid, existsInCloud);
+    await commitBatchedOps(ops, `unidades/${unitId}`);
+    if (nextUnit.contratos && nextUnit.contratos.length > 0) {
+      await syncPendingLocalContractFilesForUnit(unitId, nextUnit.contratos, uid);
+    }
+    return;
+  }
+
+  const prefix = `unidades/${unitId}`;
+  const ops: BatchOp[] = [];
+
+  const configChanged =
+    JSON.stringify(prevUnit.unidade) !== JSON.stringify(nextUnit.unidade) ||
+    prevUnit.meta_ouvidoria_pct !== nextUnit.meta_ouvidoria_pct ||
+    JSON.stringify(prevUnit.chart_preferences) !== JSON.stringify(nextUnit.chart_preferences) ||
+    JSON.stringify(prevUnit.analises_gestao) !== JSON.stringify(nextUnit.analises_gestao);
+
+  if (configChanged) {
+    ops.push((b) => b.update(doc(db, 'unidades', unitId), sanitizeUnitPayload(nextUnit, uid, false)));
+  }
+
+  const diffSub = <T extends { id: string }>(
+    subName: string,
+    prevArr: T[],
+    nextArr: T[],
+    sanitizerCreate: (item: T) => Record<string, unknown>,
+    sanitizerUpdate: (item: T) => Record<string, unknown>
+  ) => {
+    const colPath = `${prefix}/${subName}`;
+    const prevMap = new Map(prevArr.map((x) => [sanitizeId(x.id), x]));
+    const nextMap = new Map(nextArr.map((x) => [sanitizeId(x.id), x]));
+
+    prevMap.forEach((_, id) => {
+      if (!nextMap.has(id)) {
+        ops.push((b) => b.delete(doc(db, colPath, id)));
+      }
+    });
+
+    nextArr.forEach((item) => {
+      const safeId = sanitizeId(item.id);
+      const prev = prevMap.get(safeId);
+      const ref = doc(db, colPath, safeId);
+      if (!prev) {
+        ops.push((b) =>
+          b.set(ref, {
+            ...sanitizerCreate({ ...item, id: safeId }),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } else if (JSON.stringify(prev) !== JSON.stringify(item)) {
+        const updatePayload = sanitizerUpdate({ ...item, id: safeId });
+        delete updatePayload.id;
+        ops.push((b) =>
+          b.update(ref, {
+            ...updatePayload,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+  };
+
+  diffSub(
+    'sazonalidades',
+    prevUnit.sazonalidades,
+    nextUnit.sazonalidades,
+    sanitizeSazonalidade,
+    sanitizeSazonalidade
+  );
+  diffSub(
+    'indicadores_meta',
+    prevUnit.indicadores_meta,
+    nextUnit.indicadores_meta,
+    (x) => sanitizeIndicador(x, false),
+    (x) => sanitizeIndicador(x, true)
+  );
+  diffSub(
+    'producao_especialidades',
+    prevUnit.producao_especialidades,
+    nextUnit.producao_especialidades,
+    (x) => sanitizeProducaoEsp(x, false),
+    (x) => sanitizeProducaoEsp(x, true)
+  );
+  diffSub(
+    'producao_medica',
+    prevUnit.producao_medica,
+    nextUnit.producao_medica,
+    sanitizeProducaoMed,
+    sanitizeProducaoMed
+  );
+  diffSub(
+    'ouvidoria',
+    prevUnit.ouvidoria,
+    nextUnit.ouvidoria,
+    (x) => sanitizeOuvidoria(x, false),
+    (x) => sanitizeOuvidoria(x, true)
+  );
+  diffSub(
+    'alertas_encaminhamentos',
+    prevUnit.alertas_encaminhamentos,
+    nextUnit.alertas_encaminhamentos,
+    sanitizeAlerta,
+    sanitizeAlerta
+  );
+  diffSub(
+    'contratos',
+    prevUnit.contratos || [],
+    nextUnit.contratos || [],
+    (x) => sanitizeContrato(x, false),
+    (x) => sanitizeContrato(x, true)
+  );
+
+  if (ops.length > 0) {
+    await commitBatchedOps(ops, prefix);
+  }
+
+  // Limpar partes de arquivo de contratos excluídos e subir arquivos pendentes
+  const nextContractIds = new Set((nextUnit.contratos || []).map((c) => sanitizeId(c.id)));
+  for (const prevContract of prevUnit.contratos || []) {
+    const safeContractId = sanitizeId(prevContract.id);
+    if (!nextContractIds.has(safeContractId)) {
+      await deleteContractFileFromCloud(unitId, safeContractId);
+    }
+  }
+  if (nextUnit.contratos && nextUnit.contratos.length > 0) {
+    await syncPendingLocalContractFilesForUnit(unitId, nextUnit.contratos, uid);
+  }
+}
+
+export async function deleteUnitFromCloud(unitIdRaw: string): Promise<void> {
+  const unitId = sanitizeId(unitIdRaw);
+  const prefix = `unidades/${unitId}`;
+  const subs = [
+    'sazonalidades',
+    'indicadores_meta',
+    'producao_especialidades',
+    'producao_medica',
+    'ouvidoria',
+    'alertas_encaminhamentos',
+    'contratos',
+  ];
+
+  const ops: BatchOp[] = [];
+  for (const sub of subs) {
+    const docs = await fetchPublicCollection<{ id: string }>(`${prefix}/${sub}`);
+    if (sub === 'contratos') {
+      for (const cDoc of docs) {
+        await deleteContractFileFromCloud(unitId, cDoc.id);
+      }
+    }
+    docs.forEach((d) => {
+      ops.push((b) => b.delete(doc(db, `${prefix}/${sub}`, d.id)));
+    });
+  }
+  ops.push((b) => b.delete(doc(db, 'unidades', unitId)));
+  await commitBatchedOps(ops, prefix);
+}
+
+// Re-export type compatibility alias if needed elsewhere
+export type { DashboardDatabase };

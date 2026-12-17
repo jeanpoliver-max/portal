@@ -1,0 +1,6 @@
+{
+  "name": "Painel Gerencial UPA 24h Jetel Mendes",
+  "description": "Dashboard Gerencial e Painel de Indicadores de Saúde — Prestação de Contas UPA 24h Jetel Mendes / Instituto Santa Clara (Balneário Barra do Sul - SC).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

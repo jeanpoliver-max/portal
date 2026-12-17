@@ -1,0 +1,610 @@
+{
+  "entities": {
+    "UnidadePainel": {
+      "title": "UnidadePainel",
+      "description": "Unidade de saúde gerenciada com configuração institucional, preferências de gráficos, meta da ouvidoria e textos de análise gerencial.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unidade": {
+          "type": "object",
+          "description": "Dados institucionais da unidade de saúde"
+        },
+        "meta_ouvidoria_pct": {
+          "type": "number",
+          "description": "Meta contratual de satisfação da ouvidoria (%)"
+        },
+        "chart_preferences": {
+          "type": "object",
+          "description": "Mapa de tipos de gráfico por módulo"
+        },
+        "analises_gestao": {
+          "type": "object",
+          "description": "Textos de leitura gerencial por tópico"
+        },
+        "inicializado": {
+          "type": "boolean",
+          "description": "Indica se a unidade está publicada na nuvem"
+        },
+        "publico": {
+          "type": "boolean",
+          "description": "Visibilidade pública no painel de prestação de contas"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "unidade",
+        "meta_ouvidoria_pct",
+        "chart_preferences",
+        "analises_gestao",
+        "inicializado",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "Sazonalidade": {
+      "title": "Sazonalidade",
+      "description": "Período sazonal ou festivo para classificação automática dos registros.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "data_inicio": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "data_fim": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "descricao": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "cor_destaque": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "publico": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "nome",
+        "data_inicio",
+        "data_fim",
+        "descricao",
+        "cor_destaque",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IndicadorMeta": {
+      "title": "IndicadorMeta",
+      "description": "Indicador primário com valor realizado bruto e meta contratual.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "data_referencia": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "modulo": {
+          "type": "string",
+          "enum": ["resumo", "mensal", "educacao"],
+          "maxLength": 20
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "categoria": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "valor_realizado": {
+          "type": "number"
+        },
+        "meta": {
+          "type": "number"
+        },
+        "unidade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "observacao": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "publico": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "data_referencia",
+        "modulo",
+        "nome",
+        "categoria",
+        "valor_realizado",
+        "meta",
+        "unidade",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProducaoEspecialidade": {
+      "title": "ProducaoEspecialidade",
+      "description": "Registro primário de produção assistencial, agenda de especialidades ou exames diagnósticos.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "data_referencia": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "tipo": {
+          "type": "string",
+          "enum": ["assistencial", "especialidade", "diagnostico"],
+          "maxLength": 30
+        },
+        "servico": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "realizados": {
+          "type": "number"
+        },
+        "meta": {
+          "type": "number"
+        },
+        "vagas_ofertadas": {
+          "type": "number"
+        },
+        "agendados": {
+          "type": "number"
+        },
+        "observacao": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "publico": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "data_referencia",
+        "tipo",
+        "servico",
+        "realizados",
+        "meta",
+        "vagas_ofertadas",
+        "agendados",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProducaoMedica": {
+      "title": "ProducaoMedica",
+      "description": "Produção médica individual por especialista e competência.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "data_referencia": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "especialidade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nome_profissional": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "quantidade_realizada": {
+          "type": "number"
+        },
+        "meta_referencia": {
+          "type": "number"
+        },
+        "detalhamento": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "publico": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "data_referencia",
+        "especialidade",
+        "nome_profissional",
+        "quantidade_realizada",
+        "meta_referencia",
+        "detalhamento",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OuvidoriaRegistro": {
+      "title": "OuvidoriaRegistro",
+      "description": "Contagens brutas de manifestações da ouvidoria e avaliações dos usuários.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "data_referencia": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "muito_satisfatorio": {
+          "type": "number"
+        },
+        "satisfatorio": {
+          "type": "number"
+        },
+        "regular": {
+          "type": "number"
+        },
+        "ruim": {
+          "type": "number"
+        },
+        "criticas_recorrentes": {
+          "type": "array"
+        },
+        "pontos_elogiados": {
+          "type": "array"
+        },
+        "analise": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "publico": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "data_referencia",
+        "muito_satisfatorio",
+        "satisfatorio",
+        "regular",
+        "ruim",
+        "criticas_recorrentes",
+        "pontos_elogiados",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AlertaEncaminhamento": {
+      "title": "AlertaEncaminhamento",
+      "description": "Registro de alerta crítico de gestão e encaminhamento deliberado.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "data_referencia": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "prioridade": {
+          "type": "string",
+          "enum": ["critica", "alta", "moderada", "informativa"],
+          "maxLength": 20
+        },
+        "titulo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220
+        },
+        "descricao": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "responsavel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "status_deliberacao": {
+          "type": "string",
+          "enum": ["pendente", "em_andamento", "deliberado", "resolvido"],
+          "maxLength": 30
+        },
+        "publico": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "data_referencia",
+        "prioridade",
+        "titulo",
+        "descricao",
+        "responsavel",
+        "status_deliberacao",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContratoUnidade": {
+      "title": "ContratoUnidade",
+      "description": "Contrato da unidade com nome fantasia, CNPJ, valor, vigência, referência ao contrato mãe e metadados de anexo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nome_fantasia": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "cnpj": { "type": "string", "minLength": 11, "maxLength": 24 },
+        "valor": { "type": "number" },
+        "data_inicio": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "data_fim": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "objeto": { "type": "string", "maxLength": 500 },
+        "contrato_mae_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contrato_mae_rotulo": { "type": "string", "maxLength": 260 },
+        "ordem_renovacao": { "type": "integer" },
+        "arquivo_nome": { "type": "string", "maxLength": 255 },
+        "arquivo_tipo": { "type": "string", "maxLength": 120 },
+        "arquivo_tamanho": { "type": "number" },
+        "arquivo_partes": { "type": "integer" },
+        "observacao": { "type": "string", "maxLength": 1000 },
+        "publico": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "nome_fantasia",
+        "cnpj",
+        "valor",
+        "data_inicio",
+        "data_fim",
+        "ordem_renovacao",
+        "publico",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContratoArquivoParte": {
+      "title": "ContratoArquivoParte",
+      "description": "Fragmento Base64 do documento digitalizado do contrato para download sob demanda.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ordem": { "type": "integer" },
+        "conteudo": { "type": "string", "maxLength": 700000 },
+        "publico": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ordem", "conteudo", "publico", "createdBy", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registro de administradores autorizados a gerenciar a base de indicadores.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "nome": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/unidades/{unidadeId}": {
+      "schema": { "$ref": "#/entities/UnidadePainel" },
+      "description": "Unidade de saúde gerenciada e suas configurações/análises."
+    },
+    "/unidades/{unidadeId}/sazonalidades/{sazId}": {
+      "schema": { "$ref": "#/entities/Sazonalidade" },
+      "description": "Períodos sazonais e festivos da unidade."
+    },
+    "/unidades/{unidadeId}/indicadores_meta/{indId}": {
+      "schema": { "$ref": "#/entities/IndicadorMeta" },
+      "description": "Indicadores de meta e realizado da unidade."
+    },
+    "/unidades/{unidadeId}/producao_especialidades/{espId}": {
+      "schema": { "$ref": "#/entities/ProducaoEspecialidade" },
+      "description": "Produção assistencial, agenda de especialidades e diagnóstico da unidade."
+    },
+    "/unidades/{unidadeId}/producao_medica/{medId}": {
+      "schema": { "$ref": "#/entities/ProducaoMedica" },
+      "description": "Produção médica por profissional da unidade."
+    },
+    "/unidades/{unidadeId}/ouvidoria/{ouvId}": {
+      "schema": { "$ref": "#/entities/OuvidoriaRegistro" },
+      "description": "Registros primários de pesquisa de satisfação e ouvidoria da unidade."
+    },
+    "/unidades/{unidadeId}/alertas_encaminhamentos/{alertaId}": {
+      "schema": { "$ref": "#/entities/AlertaEncaminhamento" },
+      "description": "Alertas críticos e encaminhamentos de gestão da unidade."
+    },
+    "/unidades/{unidadeId}/contratos/{contratoId}": {
+      "schema": { "$ref": "#/entities/ContratoUnidade" },
+      "description": "Contratos da unidade e histórico de renovações vinculadas ao contrato mãe."
+    },
+    "/unidades/{unidadeId}/contratos/{contratoId}/arquivo_partes/{parteId}": {
+      "schema": { "$ref": "#/entities/ContratoArquivoParte" },
+      "description": "Partes do documento anexado ao contrato."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Usuários administradores autorizados."
+    }
+  }
+}

@@ -1,0 +1,482 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Rede de segurança global (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitivas globais endurecidas
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isNonNegNumber(n) {
+      return (n is int || n is float) && n >= 0;
+    }
+
+    function isValidChartType(val) {
+      return val is string && val.size() <= 30 && val in [
+        'bar_vertical',
+        'bar_horizontal',
+        'line_target',
+        'pie_donut',
+        'area',
+        'kpi_progress',
+        'table'
+      ];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'jeanp.oliver@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Validadores de Entidade (Blueprints)
+    function isValidUnidadeMeta(u) {
+      return u is map
+        && u.keys().hasAll(['nome', 'gestora', 'municipio', 'competencia_destaque'])
+        && u.keys().hasOnly(['nome', 'gestora', 'municipio', 'competencia_destaque'])
+        && u.nome is string && u.nome.size() >= 1 && u.nome.size() <= 200
+        && u.gestora is string && u.gestora.size() >= 1 && u.gestora.size() <= 200
+        && u.municipio is string && u.municipio.size() >= 1 && u.municipio.size() <= 160
+        && u.competencia_destaque is string && u.competencia_destaque.size() >= 1 && u.competencia_destaque.size() <= 80;
+    }
+
+    function isValidChartPreferences(cp) {
+      return cp is map
+        && cp.keys().hasAll([
+          'resumo_executivo',
+          'visao_mensal',
+          'producao_assistencial',
+          'servicos_agenda',
+          'producao_medica',
+          'ouvidoria',
+          'educacao_permanente'
+        ])
+        && cp.keys().hasOnly([
+          'resumo_executivo',
+          'visao_mensal',
+          'producao_assistencial',
+          'servicos_agenda',
+          'producao_medica',
+          'ouvidoria',
+          'educacao_permanente'
+        ])
+        && isValidChartType(cp.resumo_executivo)
+        && isValidChartType(cp.visao_mensal)
+        && isValidChartType(cp.producao_assistencial)
+        && isValidChartType(cp.servicos_agenda)
+        && isValidChartType(cp.producao_medica)
+        && isValidChartType(cp.ouvidoria)
+        && isValidChartType(cp.educacao_permanente);
+    }
+
+    function isValidAnalisesGestao(ag) {
+      return ag is map
+        && ag.keys().hasAll([
+          'resumo_executivo',
+          'visao_mensal',
+          'producao_assistencial',
+          'servicos_agenda',
+          'producao_medica',
+          'ouvidoria',
+          'educacao_permanente',
+          'alertas_encaminhamentos'
+        ])
+        && ag.keys().hasOnly([
+          'resumo_executivo',
+          'visao_mensal',
+          'producao_assistencial',
+          'servicos_agenda',
+          'producao_medica',
+          'ouvidoria',
+          'educacao_permanente',
+          'alertas_encaminhamentos'
+        ])
+        && ag.resumo_executivo is string && ag.resumo_executivo.size() <= 3000
+        && ag.visao_mensal is string && ag.visao_mensal.size() <= 3000
+        && ag.producao_assistencial is string && ag.producao_assistencial.size() <= 3000
+        && ag.servicos_agenda is string && ag.servicos_agenda.size() <= 3000
+        && ag.producao_medica is string && ag.producao_medica.size() <= 3000
+        && ag.ouvidoria is string && ag.ouvidoria.size() <= 3000
+        && ag.educacao_permanente is string && ag.educacao_permanente.size() <= 3000
+        && ag.alertas_encaminhamentos is string && ag.alertas_encaminhamentos.size() <= 3000;
+    }
+
+    function isValidUnidadeDoc(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && isValidUnidadeMeta(data.unidade)
+        && (data.meta_ouvidoria_pct is int || data.meta_ouvidoria_pct is float)
+        && data.meta_ouvidoria_pct >= 1 && data.meta_ouvidoria_pct <= 100
+        && isValidChartPreferences(data.chart_preferences)
+        && isValidAnalisesGestao(data.analises_gestao)
+        && data.inicializado is bool
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSazonalidade(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 160
+        && isValidDateStr(data.data_inicio)
+        && isValidDateStr(data.data_fim)
+        && data.descricao is string && data.descricao.size() <= 500
+        && data.cor_destaque is string && data.cor_destaque.size() == 7 && data.cor_destaque.matches('^#[0-9a-fA-F]{6}$')
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIndicadorMeta(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && isValidDateStr(data.data_referencia)
+        && data.modulo is string && data.modulo.size() <= 20 && data.modulo in ['resumo', 'mensal', 'educacao']
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 200
+        && data.categoria is string && data.categoria.size() >= 1 && data.categoria.size() <= 100
+        && isNonNegNumber(data.valor_realizado)
+        && isNonNegNumber(data.meta)
+        && data.unidade is string && data.unidade.size() >= 1 && data.unidade.size() <= 60
+        && (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 1000))
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProducaoEspecialidade(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && isValidDateStr(data.data_referencia)
+        && data.tipo is string && data.tipo.size() <= 30 && data.tipo in ['assistencial', 'especialidade', 'diagnostico']
+        && data.servico is string && data.servico.size() >= 1 && data.servico.size() <= 200
+        && isNonNegNumber(data.realizados)
+        && isNonNegNumber(data.meta)
+        && isNonNegNumber(data.vagas_ofertadas)
+        && isNonNegNumber(data.agendados)
+        && (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 1000))
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProducaoMedica(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && isValidDateStr(data.data_referencia)
+        && data.especialidade is string && data.especialidade.size() >= 1 && data.especialidade.size() <= 120
+        && data.nome_profissional is string && data.nome_profissional.size() >= 1 && data.nome_profissional.size() <= 160
+        && isNonNegNumber(data.quantidade_realizada)
+        && isNonNegNumber(data.meta_referencia)
+        && data.detalhamento is string && data.detalhamento.size() <= 500
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOuvidoria(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && isValidDateStr(data.data_referencia)
+        && isNonNegNumber(data.muito_satisfatorio)
+        && isNonNegNumber(data.satisfatorio)
+        && isNonNegNumber(data.regular)
+        && isNonNegNumber(data.ruim)
+        && data.criticas_recorrentes is list && data.criticas_recorrentes.size() <= 30
+        && (data.criticas_recorrentes.size() == 0 || (data.criticas_recorrentes[0] is string && data.criticas_recorrentes[0].size() <= 300))
+        && data.pontos_elogiados is list && data.pontos_elogiados.size() <= 30
+        && (data.pontos_elogiados.size() == 0 || (data.pontos_elogiados[0] is string && data.pontos_elogiados[0].size() <= 300))
+        && (!('analise' in data) || (data.analise is string && data.analise.size() <= 1500))
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlerta(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && isValidDateStr(data.data_referencia)
+        && data.prioridade is string && data.prioridade.size() <= 20 && data.prioridade in ['critica', 'alta', 'moderada', 'informativa']
+        && data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 220
+        && data.descricao is string && data.descricao.size() <= 2000
+        && data.responsavel is string && data.responsavel.size() >= 1 && data.responsavel.size() <= 160
+        && data.status_deliberacao is string && data.status_deliberacao.size() <= 30 && data.status_deliberacao in ['pendente', 'em_andamento', 'deliberado', 'resolvido']
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('nome' in data) || (data.nome is string && data.nome.size() <= 160))
+        && data.role is string && data.role.size() <= 20 && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContrato(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.nome_fantasia is string && data.nome_fantasia.size() >= 1 && data.nome_fantasia.size() <= 200
+        && data.cnpj is string && data.cnpj.size() >= 11 && data.cnpj.size() <= 24
+        && isNonNegNumber(data.valor)
+        && isValidDateStr(data.data_inicio)
+        && isValidDateStr(data.data_fim)
+        && (!('objeto' in data) || (data.objeto is string && data.objeto.size() <= 500))
+        && (!('contrato_mae_id' in data) || isValidId(data.contrato_mae_id))
+        && (!('contrato_mae_rotulo' in data) || (data.contrato_mae_rotulo is string && data.contrato_mae_rotulo.size() <= 260))
+        && data.ordem_renovacao is int && data.ordem_renovacao >= 1 && data.ordem_renovacao <= 100
+        && (!('arquivo_nome' in data) || (data.arquivo_nome is string && data.arquivo_nome.size() <= 255))
+        && (!('arquivo_tipo' in data) || (data.arquivo_tipo is string && data.arquivo_tipo.size() <= 120))
+        && (!('arquivo_tamanho' in data) || isNonNegNumber(data.arquivo_tamanho))
+        && (!('arquivo_partes' in data) || (data.arquivo_partes is int && data.arquivo_partes >= 0 && data.arquivo_partes <= 25))
+        && (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 1000))
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContratoArquivoParte(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.ordem is int && data.ordem >= 0 && data.ordem <= 25
+        && data.conteudo is string && data.conteudo.size() >= 1 && data.conteudo.size() <= 700000
+        && data.publico is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Estrutura Multi-Unidades (/unidades/{unidadeId} + subcoleções)
+    match /unidades/{unidadeId} {
+      allow get: if isValidId(unidadeId) && (resource == null || existing().publico == true || isAdmin());
+      allow list: if existing().publico == true || isAdmin();
+      allow create: if isAdmin() && isValidId(unidadeId)
+        && incoming().keys().hasAll(['id', 'unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+        && isValidUnidadeDoc(incoming(), unidadeId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(unidadeId)
+        && isValidUnidadeDoc(incoming(), unidadeId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'updatedBy', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(unidadeId);
+
+      function parentUnitExists() {
+        return existsAfter(/databases/$(database)/documents/unidades/$(unidadeId))
+          || exists(/databases/$(database)/documents/unidades/$(unidadeId));
+      }
+
+      match /sazonalidades/{sazId} {
+        allow get: if isValidId(unidadeId) && isValidId(sazId) && (resource == null || existing().publico == true || isAdmin());
+        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
+        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(sazId)
+          && incoming().keys().hasAll(['id', 'nome', 'data_inicio', 'data_fim', 'descricao', 'cor_destaque', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'nome', 'data_inicio', 'data_fim', 'descricao', 'cor_destaque', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && isValidSazonalidade(incoming(), sazId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(sazId)
+          && isValidSazonalidade(incoming(), sazId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'data_inicio', 'data_fim', 'descricao', 'cor_destaque', 'publico', 'updatedAt'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(sazId);
+      }
+
+      match /indicadores_meta/{indId} {
+        allow get: if isValidId(unidadeId) && isValidId(indId) && (resource == null || existing().publico == true || isAdmin());
+        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
+        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(indId)
+          && incoming().keys().hasAll(['id', 'data_referencia', 'modulo', 'nome', 'categoria', 'valor_realizado', 'meta', 'unidade', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'data_referencia', 'modulo', 'nome', 'categoria', 'valor_realizado', 'meta', 'unidade', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && isValidIndicadorMeta(incoming(), indId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(indId)
+          && isValidIndicadorMeta(incoming(), indId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'modulo', 'nome', 'categoria', 'valor_realizado', 'meta', 'unidade', 'observacao', 'publico', 'updatedAt'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(indId);
+      }
+
+      match /producao_especialidades/{espId} {
+        allow get: if isValidId(unidadeId) && isValidId(espId) && (resource == null || existing().publico == true || isAdmin());
+        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
+        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(espId)
+          && incoming().keys().hasAll(['id', 'data_referencia', 'tipo', 'servico', 'realizados', 'meta', 'vagas_ofertadas', 'agendados', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'data_referencia', 'tipo', 'servico', 'realizados', 'meta', 'vagas_ofertadas', 'agendados', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && isValidProducaoEspecialidade(incoming(), espId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(espId)
+          && isValidProducaoEspecialidade(incoming(), espId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'tipo', 'servico', 'realizados', 'meta', 'vagas_ofertadas', 'agendados', 'observacao', 'publico', 'updatedAt'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(espId);
+      }
+
+      match /producao_medica/{medId} {
+        allow get: if isValidId(unidadeId) && isValidId(medId) && (resource == null || existing().publico == true || isAdmin());
+        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
+        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(medId)
+          && incoming().keys().hasAll(['id', 'data_referencia', 'especialidade', 'nome_profissional', 'quantidade_realizada', 'meta_referencia', 'detalhamento', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'data_referencia', 'especialidade', 'nome_profissional', 'quantidade_realizada', 'meta_referencia', 'detalhamento', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && isValidProducaoMedica(incoming(), medId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(medId)
+          && isValidProducaoMedica(incoming(), medId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'especialidade', 'nome_profissional', 'quantidade_realizada', 'meta_referencia', 'detalhamento', 'publico', 'updatedAt'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(medId);
+      }
+
+      match /ouvidoria/{ouvId} {
+        allow get: if isValidId(unidadeId) && isValidId(ouvId) && (resource == null || existing().publico == true || isAdmin());
+        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
+        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(ouvId)
+          && incoming().keys().hasAll(['id', 'data_referencia', 'muito_satisfatorio', 'satisfatorio', 'regular', 'ruim', 'criticas_recorrentes', 'pontos_elogiados', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'data_referencia', 'muito_satisfatorio', 'satisfatorio', 'regular', 'ruim', 'criticas_recorrentes', 'pontos_elogiados', 'analise', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && isValidOuvidoria(incoming(), ouvId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(ouvId)
+          && isValidOuvidoria(incoming(), ouvId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'muito_satisfatorio', 'satisfatorio', 'regular', 'ruim', 'criticas_recorrentes', 'pontos_elogiados', 'analise', 'publico', 'updatedAt'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(ouvId);
+      }
+
+      match /alertas_encaminhamentos/{alertaId} {
+        allow get: if isValidId(unidadeId) && isValidId(alertaId) && (resource == null || existing().publico == true || isAdmin());
+        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
+        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(alertaId)
+          && incoming().keys().hasAll(['id', 'data_referencia', 'prioridade', 'titulo', 'descricao', 'responsavel', 'status_deliberacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'data_referencia', 'prioridade', 'titulo', 'descricao', 'responsavel', 'status_deliberacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && isValidAlerta(incoming(), alertaId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(alertaId)
+          && isValidAlerta(incoming(), alertaId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'prioridade', 'titulo', 'descricao', 'responsavel', 'status_deliberacao', 'publico', 'updatedAt'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(alertaId);
+      }
+
+      match /contratos/{contratoId} {
+        allow get: if isValidId(unidadeId) && isValidId(contratoId) && (resource == null || existing().publico == true || isAdmin());
+        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
+        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId)
+          && incoming().keys().hasAll(['id', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'ordem_renovacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && isValidContrato(incoming(), contratoId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId)
+          && isValidContrato(incoming(), contratoId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'updatedAt'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUnitExists();
+        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId);
+
+        function parentContractExists() {
+          return existsAfter(/databases/$(database)/documents/unidades/$(unidadeId)/contratos/$(contratoId))
+            || exists(/databases/$(database)/documents/unidades/$(unidadeId)/contratos/$(contratoId));
+        }
+
+        match /arquivo_partes/{parteId} {
+          allow get: if isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId) && (resource == null || existing().publico == true || isAdmin());
+          allow list: if isValidId(unidadeId) && isValidId(contratoId) && (existing().publico == true || isAdmin());
+          allow create: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId)
+            && incoming().keys().hasAll(['id', 'ordem', 'conteudo', 'publico', 'createdBy', 'createdAt'])
+            && incoming().keys().hasOnly(['id', 'ordem', 'conteudo', 'publico', 'createdBy', 'createdAt'])
+            && isValidContratoArquivoParte(incoming(), parteId)
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time
+            && parentContractExists();
+          allow update: if false;
+          allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId);
+        }
+      }
+    }
+
+    // 5. Administradores (PII isolado)
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminId)
+        && incoming().keys().hasAll(['email', 'role', 'createdAt'])
+        && incoming().keys().hasOnly(['email', 'nome', 'role', 'createdAt'])
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nome', 'role'])
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(adminId) && request.auth.uid != adminId;
+    }
+  }
+}
