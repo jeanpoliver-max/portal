@@ -189,6 +189,24 @@ function sanitizeContrato(c: ContratoUnidade, forUpdate = false) {
     }
   };
 
+  setOptStr('numero_contrato', c.numero_contrato, 40);
+  setOptStr('categoria', c.categoria, 120);
+
+  if (typeof c.prazo_indeterminado === 'boolean') {
+    base.prazo_indeterminado = c.prazo_indeterminado;
+  } else if (forUpdate) {
+    base.prazo_indeterminado = deleteField();
+  }
+
+  if (
+    c.situacao_contratual &&
+    ['ativo', 'distratado', 'substituido'].includes(c.situacao_contratual)
+  ) {
+    base.situacao_contratual = c.situacao_contratual;
+  } else if (forUpdate) {
+    base.situacao_contratual = deleteField();
+  }
+
   setOptStr('objeto', c.objeto, 500);
   if (c.contrato_mae_id && c.contrato_mae_id.trim()) {
     base.contrato_mae_id = sanitizeId(c.contrato_mae_id);

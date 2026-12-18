@@ -1,4 +1,5 @@
 import { DashboardDatabase, Sazonalidade } from '../types/dashboard';
+import { CONTRATOS_MASTER_UPA_JETEL } from './contractsSeed';
 
 export const SAZONALIDADES_SEED: Sazonalidade[] = [
   {
@@ -778,7 +779,7 @@ export const SEED_DATABASE: DashboardDatabase = {
       status_deliberacao: 'deliberado',
     },
   ],
-  contratos: [],
+  contratos: CONTRATOS_MASTER_UPA_JETEL,
   chart_preferences: {
     resumo_executivo: 'bar_vertical',
     visao_mensal: 'line_target',

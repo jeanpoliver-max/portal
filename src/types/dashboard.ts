@@ -90,14 +90,19 @@ export type ChartType =
   | 'table';
 
 export type ContratoStatusNivel = 'verde' | 'amarelo' | 'vermelho';
+export type ContratoSituacao = 'ativo' | 'distratado' | 'substituido';
 
 export interface ContratoUnidade {
   id: string;
+  numero_contrato?: string;
+  categoria?: string;
   nome_fantasia: string;
   cnpj: string;
   valor: number;
   data_inicio: string; // YYYY-MM-DD
   data_fim: string; // YYYY-MM-DD
+  prazo_indeterminado?: boolean;
+  situacao_contratual?: ContratoSituacao;
   objeto?: string;
   contrato_mae_id?: string; // Referência permanente ao primeiro contrato (Contrato Mãe)
   contrato_mae_rotulo?: string;

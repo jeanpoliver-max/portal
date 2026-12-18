@@ -22,10 +22,10 @@ import {
 import {
   calculateAchievement,
   calculateAgendaMetrics,
-  calculateContractExpiry,
   calculateOuvidoriaMetrics,
   contractMatchesFilters,
   deriveTemporalFields,
+  evaluateContractStatus,
   formatCurrencyBR,
   formatDateBR,
   formatDiffBR,
@@ -34,6 +34,7 @@ import {
   getMonthLabel,
   getRecordSeasonality,
   getSupersededContractIds,
+  isClosedHistoricalContract,
   matchesFilters,
 } from '../utils/temporal';
 import {
@@ -1123,20 +1124,26 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       : 'table';
 
   const displayedContratos = useMemo(() => {
+    const isHist = (c: ContratoUnidade) =>
+      viewModel.supersededContractIds.has(c.id) || isClosedHistoricalContract(c);
+
     const sorted = [...viewModel.contratosFiltered].sort((a, b) => {
-      const aSup = viewModel.supersededContractIds.has(a.id);
-      const bSup = viewModel.supersededContractIds.has(b.id);
-      if (aSup !== bSup) return aSup ? 1 : -1;
+      const aHist = isHist(a);
+      const bHist = isHist(b);
+      if (aHist !== bHist) return aHist ? 1 : -1;
+      if (Boolean(a.prazo_indeterminado) !== Boolean(b.prazo_indeterminado)) {
+        return a.prazo_indeterminado ? 1 : -1;
+      }
       return a.data_fim.localeCompare(b.data_fim);
     });
 
     return sorted.filter((c) => {
-      const isSup = viewModel.supersededContractIds.has(c.id);
+      const hist = isHist(c);
       if (contractFilterMode === 'todos') return true;
-      if (contractFilterMode === 'historico') return isSup;
-      if (isSup) return false;
+      if (contractFilterMode === 'historico') return hist;
+      if (hist) return false;
       if (contractFilterMode === 'ativos') return true;
-      return calculateContractExpiry(c.data_fim).nivel === contractFilterMode;
+      return evaluateContractStatus(c).nivel === contractFilterMode;
     });
   }, [viewModel.contratosFiltered, viewModel.supersededContractIds, contractFilterMode]);
 
@@ -1400,7 +1407,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                     { id: 'verde', label: 'Verde' },
                     { id: 'amarelo', label: 'Amarelo (20d)' },
                     { id: 'vermelho', label: 'Vermelho (10d)' },
-                    { id: 'historico', label: 'Renovados' },
+                    { id: 'historico', label: 'Histórico / Encerrados' },
                     { id: 'todos', label: 'Todos' },
                   ] as const
                 ).map((item) => (
@@ -1447,7 +1454,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                     <th className="px-4 py-3">Marcador / Vigência</th>
-                    <th className="px-4 py-3">Nome Fantasia</th>
+                    <th className="px-4 py-3">Contrato / Nome Fantasia</th>
                     <th className="px-4 py-3 whitespace-nowrap">CNPJ</th>
                     <th className="px-4 py-3 text-right whitespace-nowrap">Valor</th>
                     <th className="px-4 py-3 whitespace-nowrap">Período de Vigência</th>
@@ -1458,15 +1465,17 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                 <tbody className="divide-y divide-slate-100 tabular-nums">
                   {displayedContratos.map((c) => {
                     const isSuperseded = viewModel.supersededContractIds.has(c.id);
-                    const exp = calculateContractExpiry(c.data_fim);
-                    const dotClass = isSuperseded
+                    const isClosed = isClosedHistoricalContract(c);
+                    const isHistorical = isSuperseded || isClosed;
+                    const exp = evaluateContractStatus(c);
+                    const dotClass = isHistorical
                       ? 'bg-slate-400'
                       : exp.nivel === 'verde'
                       ? 'bg-emerald-600'
                       : exp.nivel === 'amarelo'
                       ? 'bg-amber-500'
                       : 'bg-red-600';
-                    const textClass = isSuperseded
+                    const textClass = isHistorical
                       ? 'text-slate-500'
                       : exp.nivel === 'verde'
                       ? 'text-emerald-800'
@@ -1477,7 +1486,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                     return (
                       <tr
                         key={c.id}
-                        className={isSuperseded ? 'bg-slate-50/50 text-slate-500' : 'hover:bg-slate-50/80'}
+                        className={isHistorical ? 'bg-slate-50/50 text-slate-500' : 'hover:bg-slate-50/80'}
                       >
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span className={`inline-flex items-center gap-2 text-xs font-semibold ${textClass}`}>
@@ -1486,6 +1495,11 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                           </span>
                         </td>
                         <td className="px-4 py-3">
+                          {(c.numero_contrato || c.categoria) && (
+                            <p className="text-[11px] font-mono font-medium text-[#0F4C5C]">
+                              {[c.numero_contrato, c.categoria].filter(Boolean).join(' · ')}
+                            </p>
+                          )}
                           <p className="font-semibold text-slate-900">{c.nome_fantasia}</p>
                           {c.objeto && (
                             <p className="mt-0.5 text-xs text-slate-500">{c.objeto}</p>
@@ -1495,10 +1509,12 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                           {c.cnpj}
                         </td>
                         <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
-                          {formatCurrencyBR(c.valor)}
+                          {c.valor > 0 ? formatCurrencyBR(c.valor) : 'Por demanda'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-slate-700">
-                          {formatDateBR(c.data_inicio)} a {formatDateBR(c.data_fim)}
+                          {c.prazo_indeterminado
+                            ? `Desde ${formatDateBR(c.data_inicio)} · Indet.`
+                            : `${formatDateBR(c.data_inicio)} a ${formatDateBR(c.data_fim)}`}
                         </td>
                         <td className="px-4 py-3 text-xs">
                           {c.contrato_mae_id ? (

@@ -7,12 +7,13 @@ import {
   Sazonalidade,
 } from '../types/dashboard';
 import {
-  calculateContractExpiry,
+  evaluateContractStatus,
   formatCurrencyBR,
   formatDateBR,
   formatNumberBR,
   getMonthLabel,
   getSupersededContractIds,
+  isClosedHistoricalContract,
 } from './temporal';
 
 export interface PdfReportKpi {
@@ -386,13 +387,20 @@ export function buildContractsPdfPayload(params: {
   } = params;
 
   const supersededIds = getSupersededContractIds(contratos);
-  const activeContracts = contratos.filter((c) => !supersededIds.has(c.id));
+  const isHistorical = (c: ContratoUnidade) =>
+    supersededIds.has(c.id) || isClosedHistoricalContract(c);
+
+  const activeContracts = contratos.filter((c) => !isHistorical(c));
+  const historicalCount = contratos.length - activeContracts.length;
   const listForReport = includeRenewedHistory ? contratos : activeContracts;
 
   const sorted = [...listForReport].sort((a, b) => {
-    const aSup = supersededIds.has(a.id);
-    const bSup = supersededIds.has(b.id);
-    if (aSup !== bSup) return aSup ? 1 : -1;
+    const aHist = isHistorical(a);
+    const bHist = isHistorical(b);
+    if (aHist !== bHist) return aHist ? 1 : -1;
+    if (Boolean(a.prazo_indeterminado) !== Boolean(b.prazo_indeterminado)) {
+      return a.prazo_indeterminado ? 1 : -1;
+    }
     return a.data_fim.localeCompare(b.data_fim);
   });
 
@@ -403,7 +411,7 @@ export function buildContractsPdfPayload(params: {
 
   activeContracts.forEach((c) => {
     valorAtivoTotal += c.valor || 0;
-    const exp = calculateContractExpiry(c.data_fim);
+    const exp = evaluateContractStatus(c);
     if (exp.nivel === 'verde') verdeCount++;
     else if (exp.nivel === 'amarelo') amareloCount++;
     else vermelhoCount++;
@@ -413,10 +421,10 @@ export function buildContractsPdfPayload(params: {
     {
       label: 'Contratos Ativos',
       value: formatNumberBR(activeContracts.length),
-      detail: `${contratos.length} registro(s) no histórico`,
+      detail: `${contratos.length} registro(s) (${historicalCount} histórico)`,
     },
     {
-      label: 'Valor Global Vigente',
+      label: 'Valor Mensal Vigente',
       value: formatCurrencyBR(valorAtivoTotal),
       detail: `${verdeCount} regular(es) (verde)`,
     },
@@ -426,14 +434,14 @@ export function buildContractsPdfPayload(params: {
       detail: 'Marcador amarelo',
     },
     {
-      label: 'Crítico (≤ 10d / Vencido)',
+      label: 'Crítico / Verificar Aditivo',
       value: formatNumberBR(vermelhoCount),
-      detail: 'Marcador vermelho',
+      detail: 'Marcador vermelho (≤ 10d / venc.)',
     },
   ];
 
   const tableHeaders = [
-    'Nome Fantasia',
+    'Nº / Nome Fantasia',
     'CNPJ',
     'Valor (R$)',
     'Vigência',
@@ -443,9 +451,12 @@ export function buildContractsPdfPayload(params: {
 
   const tableRows = sorted.map((c) => {
     const isSuperseded = supersededIds.has(c.id);
-    const exp = calculateContractExpiry(c.data_fim);
+    const isClosed = isClosedHistoricalContract(c);
+    const exp = evaluateContractStatus(c);
     const markerText = isSuperseded
       ? 'Histórico (Renovado)'
+      : isClosed
+      ? exp.rotulo
       : `${
           exp.nivel === 'verde'
             ? 'Verde'
@@ -460,11 +471,19 @@ export function buildContractsPdfPayload(params: {
         }`
       : 'Contrato Mãe (1º Original)';
 
+    const displayName = c.numero_contrato
+      ? `${c.numero_contrato} · ${c.nome_fantasia}`
+      : c.nome_fantasia;
+
+    const vigenciaText = c.prazo_indeterminado
+      ? `Desde ${formatDateBR(c.data_inicio)} (Indet.)`
+      : `${formatDateBR(c.data_inicio)} a ${formatDateBR(c.data_fim)}`;
+
     return [
-      c.nome_fantasia,
+      displayName,
       c.cnpj,
-      formatCurrencyBR(c.valor),
-      `${formatDateBR(c.data_inicio)} a ${formatDateBR(c.data_fim)}`,
+      c.valor > 0 ? formatCurrencyBR(c.valor) : 'Por demanda',
+      vigenciaText,
       markerText,
       motherRef,
     ];
@@ -479,12 +498,12 @@ export function buildContractsPdfPayload(params: {
     filters,
     sazonalidades,
     kpis,
-    autoSummary: `Relatório consolidado com ${activeContracts.length} contrato(s) vigente(s) somando ${formatCurrencyBR(
+    autoSummary: `Relatório consolidado com ${activeContracts.length} contrato(s) ativo(s) somando ${formatCurrencyBR(
       valorAtivoTotal
-    )} (${verdeCount} com marcador verde acima de 20 dias, ${amareloCount} com marcador amarelo entre 11 e 20 dias e ${vermelhoCount} com marcador vermelho em até 10 dias ou vencido), além de ${supersededIds.size} registro(s) renovado(s) preservando referência ao contrato mãe.`,
+    )}/mês (${verdeCount} com marcador verde/indeterminado, ${amareloCount} com marcador amarelo entre 11 e 20 dias e ${vermelhoCount} com marcador vermelho em até 10 dias ou vencido), além de ${historicalCount} registro(s) histórico(s) (renovados, distratados ou substituídos).`,
     managementAnalysis:
-      'Classificação automática de vigência: Verde (> 20 dias), Amarelo (11 a 20 dias antes do término) e Vermelho (≤ 10 dias ou vencido). Contratos renovados preservam vínculo com o contrato mãe original.',
-    tableTitle: 'Relação de Contratos (Nome Fantasia · CNPJ · Valor · Vigência)',
+      'Classificação automática de vigência: Verde (> 20 dias ou Prazo Indeterminado), Amarelo (11 a 20 dias antes do término) e Vermelho (≤ 10 dias ou vencido). Contratos distratados, substituídos ou renovados ficam preservados no histórico.',
+    tableTitle: 'Relação de Contratos (Nº · Nome Fantasia · CNPJ · Valor · Vigência)',
     tableHeaders,
     tableRows,
     chartContainerEl: null,

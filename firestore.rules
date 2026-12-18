@@ -241,11 +241,15 @@ service cloud.firestore {
 
     function isValidContrato(data, docId) {
       return isValidId(data.id) && data.id == docId
+        && (!('numero_contrato' in data) || (data.numero_contrato is string && data.numero_contrato.size() <= 40))
+        && (!('categoria' in data) || (data.categoria is string && data.categoria.size() <= 120))
         && data.nome_fantasia is string && data.nome_fantasia.size() >= 1 && data.nome_fantasia.size() <= 200
         && data.cnpj is string && data.cnpj.size() >= 11 && data.cnpj.size() <= 24
         && isNonNegNumber(data.valor)
         && isValidDateStr(data.data_inicio)
         && isValidDateStr(data.data_fim)
+        && (!('prazo_indeterminado' in data) || data.prazo_indeterminado is bool)
+        && (!('situacao_contratual' in data) || (data.situacao_contratual is string && data.situacao_contratual.size() <= 20 && data.situacao_contratual in ['ativo', 'distratado', 'substituido']))
         && (!('objeto' in data) || (data.objeto is string && data.objeto.size() <= 500))
         && (!('contrato_mae_id' in data) || isValidId(data.contrato_mae_id))
         && (!('contrato_mae_rotulo' in data) || (data.contrato_mae_rotulo is string && data.contrato_mae_rotulo.size() <= 260))
@@ -427,7 +431,7 @@ service cloud.firestore {
         allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
         allow create: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId)
           && incoming().keys().hasAll(['id', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'ordem_renovacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['id', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidContrato(incoming(), contratoId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
@@ -435,7 +439,7 @@ service cloud.firestore {
           && parentUnitExists();
         allow update: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId)
           && isValidContrato(incoming(), contratoId)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time

@@ -294,12 +294,37 @@ export function formatFileSizeBR(bytes?: number): string {
 
 export function calculateContractExpiry(
   dataFimIso: string,
-  referenceDateIso?: string
+  referenceDateIso?: string,
+  options?: { prazo_indeterminado?: boolean; situacao_contratual?: ContratoUnidade['situacao_contratual'] }
 ): {
   dias_restantes: number;
   nivel: ContratoStatusNivel;
   rotulo: string;
 } {
+  if (options?.situacao_contratual === 'distratado') {
+    return {
+      dias_restantes: 0,
+      nivel: 'verde',
+      rotulo: 'Distratado / Encerrado',
+    };
+  }
+
+  if (options?.situacao_contratual === 'substituido') {
+    return {
+      dias_restantes: 0,
+      nivel: 'verde',
+      rotulo: 'Substituído (Histórico)',
+    };
+  }
+
+  if (options?.prazo_indeterminado) {
+    return {
+      dias_restantes: 9999,
+      nivel: 'verde',
+      rotulo: 'Vigente (Prazo Indeterminado)',
+    };
+  }
+
   const parseLocalDay = (iso: string): number => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso || '').trim());
     if (!m) {
@@ -343,6 +368,25 @@ export function calculateContractExpiry(
   };
 }
 
+export function evaluateContractStatus(
+  contrato: Pick<ContratoUnidade, 'data_fim' | 'prazo_indeterminado' | 'situacao_contratual'>,
+  referenceDateIso?: string
+) {
+  return calculateContractExpiry(contrato.data_fim, referenceDateIso, {
+    prazo_indeterminado: contrato.prazo_indeterminado,
+    situacao_contratual: contrato.situacao_contratual,
+  });
+}
+
+export function isClosedHistoricalContract(
+  contrato: Pick<ContratoUnidade, 'situacao_contratual'>
+): boolean {
+  return (
+    contrato.situacao_contratual === 'distratado' ||
+    contrato.situacao_contratual === 'substituido'
+  );
+}
+
 export function getSupersededContractIds(contratos: ContratoUnidade[]): Set<string> {
   const superseded = new Set<string>();
   const byMother = new Map<string, ContratoUnidade[]>();
@@ -384,40 +428,65 @@ export function contractMatchesFilters(
     return true;
   }
 
+  const effectiveEnd = contrato.prazo_indeterminado ? '9999-12-31' : contrato.data_fim;
+
   if (filters.sazonalidade_id !== 'todas') {
     const saz = sazonalidades.find((s) => s.id === filters.sazonalidade_id);
     if (!saz) return false;
-    return contrato.data_inicio <= saz.data_fim && contrato.data_fim >= saz.data_inicio;
+    return contrato.data_inicio <= saz.data_fim && effectiveEnd >= saz.data_inicio;
   }
 
   const start = deriveTemporalFields(contrato.data_inicio);
-  const end = deriveTemporalFields(contrato.data_fim);
+  const end = deriveTemporalFields(contrato.prazo_indeterminado ? '2099-12-31' : contrato.data_fim);
 
   if (filters.ano !== 'todos') {
-    if (filters.ano < start.ano || filters.ano > end.ano) return false;
+    if (filters.ano < start.ano || (!contrato.prazo_indeterminado && filters.ano > end.ano)) {
+      return false;
+    }
   }
 
   if (filters.semestre !== 'todos') {
-    const targetYear = filters.ano !== 'todos' ? filters.ano : end.ano;
+    const targetYear =
+      filters.ano !== 'todos'
+        ? filters.ano
+        : contrato.prazo_indeterminado
+        ? new Date().getFullYear()
+        : end.ano;
     const semStart = filters.semestre === 1 ? `${targetYear}-01-01` : `${targetYear}-07-01`;
     const semEnd = filters.semestre === 1 ? `${targetYear}-06-30` : `${targetYear}-12-31`;
-    if (contrato.data_inicio > semEnd || contrato.data_fim < semStart) return false;
+    if (contrato.data_inicio > semEnd || effectiveEnd < semStart) return false;
   }
 
   if (filters.mes !== 'todos') {
-    const targetYear = filters.ano !== 'todos' ? filters.ano : end.ano;
+    const targetYear =
+      filters.ano !== 'todos'
+        ? filters.ano
+        : contrato.prazo_indeterminado
+        ? new Date().getFullYear()
+        : end.ano;
     const mm = String(filters.mes).padStart(2, '0');
     const monthStart = `${targetYear}-${mm}-01`;
     const monthEnd = `${targetYear}-${mm}-31`;
-    if (contrato.data_inicio > monthEnd || contrato.data_fim < monthStart) return false;
+    if (contrato.data_inicio > monthEnd || effectiveEnd < monthStart) return false;
   }
 
   if (filters.dia !== 'todos') {
-    const targetYear = filters.ano !== 'todos' ? filters.ano : end.ano;
-    const mm = String(filters.mes !== 'todos' ? filters.mes : end.mes).padStart(2, '0');
+    const targetYear =
+      filters.ano !== 'todos'
+        ? filters.ano
+        : contrato.prazo_indeterminado
+        ? new Date().getFullYear()
+        : end.ano;
+    const mm = String(
+      filters.mes !== 'todos'
+        ? filters.mes
+        : contrato.prazo_indeterminado
+        ? new Date().getMonth() + 1
+        : end.mes
+    ).padStart(2, '0');
     const dd = String(filters.dia).padStart(2, '0');
     const dayStr = `${targetYear}-${mm}-${dd}`;
-    if (contrato.data_inicio > dayStr || contrato.data_fim < dayStr) return false;
+    if (contrato.data_inicio > dayStr || effectiveEnd < dayStr) return false;
   }
 
   return true;

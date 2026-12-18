@@ -20,11 +20,13 @@ import {
   Upload,
 } from 'lucide-react';
 import { FIREBASE_PROJECT_ID } from '../firebase';
+import { CONTRATOS_MASTER_UPA_JETEL } from '../data/contractsSeed';
 import {
   AdminSectionId,
   AlertaEncaminhamento,
   AnalisesGestao,
   ChartType,
+  ContratoSituacao,
   ContratoUnidade,
   DashboardDatabase,
   DashboardUnitDatabase,
@@ -40,10 +42,10 @@ import {
 import {
   calculateAchievement,
   calculateAgendaMetrics,
-  calculateContractExpiry,
   calculateOuvidoriaMetrics,
   deriveTemporalFields,
   escapeCSVField,
+  evaluateContractStatus,
   formatCNPJInput,
   formatCurrencyBR,
   formatDateBR,
@@ -53,6 +55,7 @@ import {
   generateId,
   getRecordSeasonality,
   getSupersededContractIds,
+  isClosedHistoricalContract,
   parseCSV,
 } from '../utils/temporal';
 import { generateContractsPdfReport } from '../utils/pdfReport';
@@ -238,11 +241,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // --- Form 6: Contratos ---
   const [conEditId, setConEditId] = useState<string | null>(null);
+  const [conNumeroContrato, setConNumeroContrato] = useState('');
+  const [conCategoria, setConCategoria] = useState('');
   const [conNomeFantasia, setConNomeFantasia] = useState('');
   const [conCnpj, setConCnpj] = useState('');
+  const [conCnpjNaoInformado, setConCnpjNaoInformado] = useState(false);
   const [conValor, setConValor] = useState('');
   const [conDataInicio, setConDataInicio] = useState(() => new Date().toISOString().slice(0, 10));
   const [conDataFim, setConDataFim] = useState('');
+  const [conPrazoIndeterminado, setConPrazoIndeterminado] = useState(false);
+  const [conSituacao, setConSituacao] = useState<ContratoSituacao>('ativo');
   const [conObjeto, setConObjeto] = useState('');
   const [conObs, setConObs] = useState('');
   const [conMotherId, setConMotherId] = useState('');
@@ -506,9 +514,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     [contratosList, conEditId]
   );
   const contractPreviewExpiry = useMemo(
-    () => (conDataFim ? calculateContractExpiry(conDataFim) : null),
-    [conDataFim]
+    () =>
+      conDataFim || conPrazoIndeterminado || conSituacao !== 'ativo'
+        ? evaluateContractStatus({
+            data_fim: conDataFim || conDataInicio,
+            prazo_indeterminado: conPrazoIndeterminado,
+            situacao_contratual: conSituacao,
+          })
+        : null,
+    [conDataFim, conDataInicio, conPrazoIndeterminado, conSituacao]
   );
+
+  const missingMasterCount = useMemo(() => {
+    const existingIds = new Set(contratosList.map((c) => c.id));
+    return CONTRATOS_MASTER_UPA_JETEL.filter((seed) => !existingIds.has(seed.id)).length;
+  }, [contratosList]);
 
   const addOneDayIso = (isoDate: string): string => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
@@ -519,11 +539,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const resetContratoForm = () => {
     setConEditId(null);
+    setConNumeroContrato('');
+    setConCategoria('');
     setConNomeFantasia('');
     setConCnpj('');
+    setConCnpjNaoInformado(false);
     setConValor('');
     setConDataInicio(new Date().toISOString().slice(0, 10));
     setConDataFim('');
+    setConPrazoIndeterminado(false);
+    setConSituacao('ativo');
     setConObjeto('');
     setConObs('');
     setConMotherId('');
@@ -556,11 +581,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const nextOrder = Math.max(1, ...chainOrders) + 1;
 
     setConEditId(null);
+    setConNumeroContrato(target.numero_contrato || '');
+    setConCategoria(target.categoria || '');
     setConNomeFantasia(target.nome_fantasia);
-    setConCnpj(target.cnpj);
+    const isUnknownCnpj = target.cnpj.toLowerCase().includes('não informado');
+    setConCnpjNaoInformado(isUnknownCnpj);
+    setConCnpj(isUnknownCnpj ? '' : target.cnpj);
     setConValor(String(target.valor));
     setConDataInicio(addOneDayIso(target.data_fim));
     setConDataFim('');
+    setConPrazoIndeterminado(false);
+    setConSituacao('ativo');
     setConObjeto(target.objeto || '');
     setConObs(target.observacao || '');
     setConMotherId(rootMotherId);
@@ -570,10 +601,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setConFileError(null);
   };
 
+  const handleImportMasterContracts = () => {
+    const existingIds = new Set(contratosList.map((c) => c.id));
+    const toAdd = CONTRATOS_MASTER_UPA_JETEL.filter((seed) => !existingIds.has(seed.id));
+    if (toAdd.length === 0) {
+      onUpdateDb(db, 'Todos os 24 contratos da Planilha Master já estão cadastrados nesta unidade.');
+      return;
+    }
+    onUpdateDb(
+      { ...db, contratos: [...contratosList, ...toAdd] },
+      `${toAdd.length} contrato(s) da Planilha Master importado(s) com sucesso. Agora anexe os PDFs ou use "Renovar" para atualizar os aditivos.`
+    );
+  };
+
   const handleSaveContrato = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!conNomeFantasia.trim() || !conCnpj.trim() || !conDataInicio || !conDataFim) return;
-    if (conDataFim < conDataInicio) {
+    const effectiveCnpj = conCnpjNaoInformado ? 'Não informado no doc' : formatCNPJInput(conCnpj);
+    const effectiveDataFim = conDataFim || (conPrazoIndeterminado ? conDataInicio : '');
+    if (!conNomeFantasia.trim() || !effectiveCnpj.trim() || !conDataInicio || !effectiveDataFim) {
+      setConFileError('Preencha Nome Fantasia, CNPJ (ou marque não informado) e datas de vigência.');
+      return;
+    }
+    if (!conCnpjNaoInformado && effectiveCnpj.replace(/\D/g, '').length < 11) {
+      setConFileError('Informe um CNPJ/CPF válido ou marque "Não informado no doc".');
+      return;
+    }
+    if (effectiveDataFim < conDataInicio) {
       setConFileError('A data de término da vigência deve ser igual ou posterior ao início.');
       return;
     }
@@ -594,9 +647,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const motherLabel = conMotherId
       ? motherContract
-        ? `${motherContract.nome_fantasia} (${motherContract.cnpj}) · ${formatDateBR(
-            motherContract.data_inicio
-          )} a ${formatDateBR(motherContract.data_fim)}`
+        ? `${motherContract.numero_contrato ? `${motherContract.numero_contrato} · ` : ''}${
+            motherContract.nome_fantasia
+          } (${motherContract.cnpj}) · ${formatDateBR(motherContract.data_inicio)} a ${formatDateBR(
+            motherContract.data_fim
+          )}`
         : existingTarget?.contrato_mae_rotulo || conMotherId
       : undefined;
 
@@ -620,11 +675,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const record: ContratoUnidade = {
       id: contractId,
+      numero_contrato: conNumeroContrato.trim() || undefined,
+      categoria: conCategoria.trim() || undefined,
       nome_fantasia: conNomeFantasia.trim(),
-      cnpj: formatCNPJInput(conCnpj),
+      cnpj: effectiveCnpj,
       valor: Math.max(0, parsedValor),
       data_inicio: conDataInicio,
-      data_fim: conDataFim,
+      data_fim: effectiveDataFim,
+      prazo_indeterminado: conPrazoIndeterminado,
+      situacao_contratual: conSituacao,
       objeto: conObjeto.trim() || undefined,
       contrato_mae_id: conMotherId || undefined,
       contrato_mae_rotulo: motherLabel,
@@ -2441,6 +2500,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 6: Contratos */}
       {activeTab === 'contratos' && (
         <div className="space-y-6">
+          {missingMasterCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs">
+              <div className="text-teal-950">
+                <strong className="font-semibold">
+                  Consolidação Master UPA Jetel Mendes (24 instrumentos históricos e atuais):
+                </strong>{' '}
+                existem <strong>{missingMasterCount}</strong> contrato(s) da planilha de referência ainda não importados nesta unidade. Importe em 1 clique e depois suba os PDFs ou renove os vencidos.
+              </div>
+              <button
+                type="button"
+                onClick={handleImportMasterContracts}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A47] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Database className="h-3.5 w-3.5" />
+                Importar Planilha Master ({missingMasterCount} contratos)
+              </button>
+            </div>
+          )}
+
           <form
             onSubmit={(e) => void handleSaveContrato(e)}
             className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
@@ -2455,14 +2533,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     : 'Cadastrar Novo Contrato da Unidade'}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Marcadores automáticos: Verde (&gt;20 dias), Amarelo (11 a 20 dias) e Vermelho (≤10 dias ou vencido).
+                  Marcadores automáticos: Verde (&gt;20 dias ou Prazo Indeterminado), Amarelo (11 a 20 dias) e Vermelho (≤10 dias ou vencido).
                 </p>
               </div>
               {contractPreviewExpiry && (
                 <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold">
                   <span
                     className={`h-2.5 w-2.5 rounded-full ${
-                      contractPreviewExpiry.nivel === 'verde'
+                      conSituacao !== 'ativo'
+                        ? 'bg-slate-400'
+                        : contractPreviewExpiry.nivel === 'verde'
                         ? 'bg-emerald-600'
                         : contractPreviewExpiry.nivel === 'amarelo'
                         ? 'bg-amber-500'
@@ -2496,9 +2576,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Nº do Contrato (opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex.: UPA BS 001 / Emergencial"
+                  value={conNumeroContrato}
+                  onChange={(e) => setConNumeroContrato(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 font-mono text-xs text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Categoria / Lote (opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex.: Lote 01 · Serviços Médicos"
+                  value={conCategoria}
+                  onChange={(e) => setConCategoria(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
+                />
+              </div>
               <div className="lg:col-span-2">
                 <label className="block text-xs font-medium text-slate-700">
-                  Nome Fantasia do Contratado
+                  Nome Fantasia / Razão Social do Contratado
                 </label>
                 <input
                   type="text"
@@ -2509,20 +2613,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700">CNPJ</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">CNPJ</label>
+                  <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={conCnpjNaoInformado}
+                      onChange={(e) => setConCnpjNaoInformado(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Não informado
+                  </label>
+                </div>
                 <input
                   type="text"
-                  required
-                  placeholder="00.000.000/0000-00"
-                  value={conCnpj}
+                  required={!conCnpjNaoInformado}
+                  disabled={conCnpjNaoInformado}
+                  placeholder={conCnpjNaoInformado ? 'Não informado no doc' : '00.000.000/0000-00'}
+                  value={conCnpjNaoInformado ? 'Não informado no doc' : conCnpj}
                   onChange={(e) => setConCnpj(formatCNPJInput(e.target.value))}
-                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 font-mono text-xs text-slate-900"
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 font-mono text-xs text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Valor do Contrato (R$)
+                  Valor Mensal Fixo / Teto (R$ · 0 = demanda)
                 </label>
                 <input
                   type="number"
@@ -2535,9 +2654,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 font-mono text-xs text-slate-900"
                 />
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700">
                   Início da Vigência
@@ -2551,20 +2667,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  Término da Vigência
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Término da Vigência
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={conPrazoIndeterminado}
+                      onChange={(e) => setConPrazoIndeterminado(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Indeterminado
+                  </label>
+                </div>
                 <input
                   type="date"
-                  required
+                  required={!conPrazoIndeterminado}
                   value={conDataFim}
                   onChange={(e) => setConDataFim(e.target.value)}
                   className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
                 />
               </div>
-              <div className="lg:col-span-2">
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Vínculo com Contrato Mãe (opcional para renovações)
+                  Situação Contratual
+                </label>
+                <select
+                  value={conSituacao}
+                  onChange={(e) => setConSituacao(e.target.value as ContratoSituacao)}
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                >
+                  <option value="ativo">Ativo / Vigente ou Vencido</option>
+                  <option value="distratado">Distratado / Encerrado</option>
+                  <option value="substituido">Substituído (Histórico)</option>
+                </select>
+              </div>
+              <div className="lg:col-span-3">
+                <label className="block text-xs font-medium text-slate-700">
+                  Vínculo com Contrato Mãe (opcional para renovações e aditivos)
                 </label>
                 <select
                   value={conMotherId}
@@ -2585,7 +2729,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <option value="">Este é o 1º Contrato Original (Contrato Mãe)</option>
                   {motherCandidates.map((m) => (
                     <option key={m.id} value={m.id}>
-                      Renovação de: {m.nome_fantasia} ({m.cnpj}) · {formatDateBR(m.data_inicio)} a{' '}
+                      Renovação de: {m.numero_contrato ? `${m.numero_contrato} · ` : ''}
+                      {m.nome_fantasia} ({m.cnpj}) · {formatDateBR(m.data_inicio)} a{' '}
                       {formatDateBR(m.data_fim)}
                     </option>
                   ))}
@@ -2643,7 +2788,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700">
-                Observações Adicionais (opcional)
+                Observações / Histórico de Aditivos (opcional)
               </label>
               <input
                 type="text"
@@ -2703,7 +2848,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
                   <th className="px-4 py-3">Marcador</th>
-                  <th className="px-4 py-3">Nome Fantasia</th>
+                  <th className="px-4 py-3">Nº / Nome Fantasia</th>
                   <th className="px-4 py-3 whitespace-nowrap">CNPJ</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">Valor</th>
                   <th className="px-4 py-3 whitespace-nowrap">Vigência</th>
@@ -2721,22 +2866,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 ) : (
                   [...contratosList]
                     .sort((a, b) => {
-                      const aSup = supersededContractIds.has(a.id);
-                      const bSup = supersededContractIds.has(b.id);
-                      if (aSup !== bSup) return aSup ? 1 : -1;
+                      const aHist =
+                        supersededContractIds.has(a.id) || isClosedHistoricalContract(a);
+                      const bHist =
+                        supersededContractIds.has(b.id) || isClosedHistoricalContract(b);
+                      if (aHist !== bHist) return aHist ? 1 : -1;
+                      if (Boolean(a.prazo_indeterminado) !== Boolean(b.prazo_indeterminado)) {
+                        return a.prazo_indeterminado ? 1 : -1;
+                      }
                       return a.data_fim.localeCompare(b.data_fim);
                     })
                     .map((item) => {
                       const isSup = supersededContractIds.has(item.id);
-                      const exp = calculateContractExpiry(item.data_fim);
-                      const dotColor = isSup
+                      const isClosed = isClosedHistoricalContract(item);
+                      const isHist = isSup || isClosed;
+                      const exp = evaluateContractStatus(item);
+                      const dotColor = isHist
                         ? 'bg-slate-400'
                         : exp.nivel === 'verde'
                         ? 'bg-emerald-600'
                         : exp.nivel === 'amarelo'
                         ? 'bg-amber-500'
                         : 'bg-red-600';
-                      const labelColor = isSup
+                      const labelColor = isHist
                         ? 'text-slate-500'
                         : exp.nivel === 'verde'
                         ? 'text-emerald-800'
@@ -2747,7 +2899,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       return (
                         <tr
                           key={item.id}
-                          className={isSup ? 'bg-slate-50/50 text-slate-500' : 'hover:bg-slate-50'}
+                          className={isHist ? 'bg-slate-50/50 text-slate-500' : 'hover:bg-slate-50'}
                         >
                           <td className="px-4 py-2.5 whitespace-nowrap">
                             <span className={`inline-flex items-center gap-1.5 font-semibold ${labelColor}`}>
@@ -2756,6 +2908,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </span>
                           </td>
                           <td className="px-4 py-2.5 font-semibold text-slate-900">
+                            {(item.numero_contrato || item.categoria) && (
+                              <p className="text-[11px] font-mono font-medium text-[#0F4C5C]">
+                                {[item.numero_contrato, item.categoria].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
                             {item.nome_fantasia}
                             {item.arquivo_nome && (
                               <p className="mt-0.5 text-[11px] font-normal text-slate-500">
@@ -2765,10 +2922,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           </td>
                           <td className="px-4 py-2.5 font-mono whitespace-nowrap">{item.cnpj}</td>
                           <td className="px-4 py-2.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
-                            {formatCurrencyBR(item.valor)}
+                            {item.valor > 0 ? formatCurrencyBR(item.valor) : 'Por demanda'}
                           </td>
                           <td className="px-4 py-2.5 font-mono whitespace-nowrap">
-                            {formatDateBR(item.data_inicio)} a {formatDateBR(item.data_fim)}
+                            {item.prazo_indeterminado
+                              ? `Desde ${formatDateBR(item.data_inicio)} · Indet.`
+                              : `${formatDateBR(item.data_inicio)} a ${formatDateBR(item.data_fim)}`}
                           </td>
                           <td className="px-4 py-2.5">
                             {item.contrato_mae_id ? (
@@ -2807,12 +2966,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                const isUnknownCnpj = item.cnpj
+                                  .toLowerCase()
+                                  .includes('não informado');
                                 setConEditId(item.id);
+                                setConNumeroContrato(item.numero_contrato || '');
+                                setConCategoria(item.categoria || '');
                                 setConNomeFantasia(item.nome_fantasia);
-                                setConCnpj(item.cnpj);
+                                setConCnpjNaoInformado(isUnknownCnpj);
+                                setConCnpj(isUnknownCnpj ? '' : item.cnpj);
                                 setConValor(String(item.valor));
                                 setConDataInicio(item.data_inicio);
                                 setConDataFim(item.data_fim);
+                                setConPrazoIndeterminado(Boolean(item.prazo_indeterminado));
+                                setConSituacao(item.situacao_contratual || 'ativo');
                                 setConObjeto(item.objeto || '');
                                 setConObs(item.observacao || '');
                                 setConMotherId(item.contrato_mae_id || '');
