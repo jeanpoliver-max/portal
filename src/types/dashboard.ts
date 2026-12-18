@@ -205,6 +205,19 @@ export interface UnitPermissionFlags {
 
 export type UnitPermissionsMap = Record<string, UnitPermissionFlags>;
 
+export interface InstitutionPermissions {
+  can_view: boolean;
+  can_manage_institutions: boolean;
+  can_manage_documents: boolean;
+  can_manage_cnds: boolean;
+  can_manage_municipalities: boolean;
+  can_manage_contracts: boolean;
+  can_manage_letters: boolean;
+  can_upload: boolean;
+  can_download: boolean;
+  can_delete: boolean;
+}
+
 export interface PortalUser {
   uid: string;
   email: string;
@@ -216,6 +229,8 @@ export interface PortalUser {
   status: PortalUserStatus;
   can_register_users: boolean;
   unit_permissions: UnitPermissionsMap;
+  allowed_institutions?: string[];
+  institution_permissions?: InstitutionPermissions;
   access_expires_at: string | null; // ISO UTC string ou null (vitalício / não expira)
   must_change_password: boolean;
   created_at: string;
@@ -241,6 +256,8 @@ export interface PortalInvite {
   status: PortalUserStatus;
   can_register_users: boolean;
   unit_permissions: UnitPermissionsMap;
+  allowed_institutions?: string[];
+  institution_permissions?: InstitutionPermissions;
   access_expires_at: string | null;
   must_change_password: boolean;
   created_at: string;
@@ -279,6 +296,159 @@ export interface AuditLogEntry {
   target_id: string;
   action_summary: string;
   route: string;
+  institution_id?: string | null;
   metadata?: Record<string, string | number | boolean | null>;
 }
 
+// --- Módulo Instituições ---
+
+export type InstitutionStatus = 'ativo' | 'inativo';
+
+export interface InstitutionFileAttachment {
+  file_name?: string;
+  file_type?: string;
+  file_size?: number;
+  storage_path?: string;
+  storage_mode?: 'storage' | 'firestore';
+  file_parts?: number;
+}
+
+export interface Institution {
+  id: string;
+  nome_fantasia: string;
+  razao_social: string;
+  cnpj: string;
+  municipio_sede: string;
+  uf: string;
+  status: InstitutionStatus;
+  cnd_alerta_dias_padrao: number;
+  responsavel_legal?: string;
+  email_contato?: string;
+  telefone_contato?: string;
+  observacoes?: string;
+  created_at: string;
+  created_by_uid: string;
+  created_by_nome: string;
+  updated_at: string;
+  updated_by_uid?: string;
+}
+
+export type InstitutionDocumentCategory =
+  | 'Estatuto Social'
+  | 'Atas'
+  | 'Diretoria'
+  | 'Procurações'
+  | 'CEBAS / Qualificações'
+  | 'Outros';
+
+export interface InstitutionDocument extends InstitutionFileAttachment {
+  id: string;
+  institution_id: string;
+  titulo: string;
+  categoria: InstitutionDocumentCategory;
+  data_documento: string; // YYYY-MM-DD
+  versao: string;
+  descricao?: string;
+  uploaded_by_uid: string;
+  uploaded_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type InstitutionCndSemaphore = 'verde' | 'amarelo' | 'vermelho';
+
+export interface InstitutionCnd extends InstitutionFileAttachment {
+  id: string;
+  institution_id: string;
+  tipo_nome: string;
+  orgao_emissor: string;
+  numero_controle: string;
+  data_emissao: string; // YYYY-MM-DD
+  data_vencimento: string; // YYYY-MM-DD
+  dias_para_alerta: number;
+  observacoes?: string;
+  is_current: boolean;
+  versao: number;
+  parent_cnd_id?: string | null;
+  renewed_at?: string | null;
+  uploaded_by_uid: string;
+  uploaded_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type MunicipalityStatus =
+  | 'Qualificado'
+  | 'Aguardando Retorno'
+  | 'Ativo (Com Contrato)'
+  | 'Inativo / Descadastrado';
+
+export interface Municipality extends InstitutionFileAttachment {
+  id: string;
+  institution_id: string;
+  nome: string;
+  uf: string;
+  esfera_orgao: string;
+  status: MunicipalityStatus;
+  data_protocolo?: string; // YYYY-MM-DD
+  data_qualificacao?: string; // YYYY-MM-DD
+  numero_processo?: string;
+  observacoes?: string;
+  created_by_uid: string;
+  created_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type InstitutionContractStatus = 'Vigente' | 'A Vencer' | 'Encerrado' | 'Rescindido';
+
+export interface InstitutionContract extends InstitutionFileAttachment {
+  id: string;
+  institution_id: string;
+  municipality_id: string;
+  municipality_nome: string;
+  numero_contrato: string;
+  objeto: string;
+  data_inicio: string; // YYYY-MM-DD
+  data_fim: string; // YYYY-MM-DD
+  dias_para_alerta: number;
+  valor_global?: number | null;
+  valor_mensal?: number | null;
+  status_manual: 'Ativo' | 'Rescindido';
+  observacoes?: string;
+  uploaded_by_uid: string;
+  uploaded_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type OfficialLetterStatus =
+  | 'Enviado'
+  | 'Protocolado'
+  | 'Respondido'
+  | 'Pendente de Retorno';
+
+export interface OfficialLetter extends InstitutionFileAttachment {
+  id: string;
+  institution_id: string;
+  municipality_id: string;
+  municipality_nome: string;
+  contract_id?: string | null;
+  contract_numero?: string | null;
+  numero_ano: string;
+  data_emissao: string; // YYYY-MM-DD
+  assunto: string;
+  destinatario: string;
+  status: OfficialLetterStatus;
+  observacoes?: string;
+  proof_file_name?: string;
+  proof_file_type?: string;
+  proof_file_size?: number;
+  proof_storage_path?: string;
+  proof_storage_mode?: 'storage' | 'firestore';
+  proof_file_parts?: number;
+  uploaded_by_uid: string;
+  uploaded_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}

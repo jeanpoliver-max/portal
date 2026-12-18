@@ -591,6 +591,8 @@
         },
         "can_register_users": { "type": "boolean" },
         "unit_permissions": { "type": "object" },
+        "allowed_institutions": { "type": "array" },
+        "institution_permissions": { "type": "object" },
         "access_expires_at": { "type": "string", "format": "date-time" },
         "must_change_password": { "type": "boolean" },
         "created_at": { "type": "string", "format": "date-time" },
@@ -645,6 +647,8 @@
         },
         "can_register_users": { "type": "boolean" },
         "unit_permissions": { "type": "object" },
+        "allowed_institutions": { "type": "array" },
+        "institution_permissions": { "type": "object" },
         "access_expires_at": { "type": "string", "format": "date-time" },
         "must_change_password": { "type": "boolean" },
         "created_at": { "type": "string", "format": "date-time" },
@@ -706,6 +710,7 @@
         "target_id": { "type": "string", "maxLength": 160 },
         "action_summary": { "type": "string", "maxLength": 500 },
         "route": { "type": "string", "maxLength": 200 },
+        "institution_id": { "type": "string", "maxLength": 128 },
         "metadata": { "type": "object" }
       },
       "required": [
@@ -723,6 +728,195 @@
         "action_summary",
         "route"
       ]
+    },
+    "Institution": {
+      "title": "Institution",
+      "description": "Instituição cliente com isolamento lógico total e parâmetros padrão de alerta de CNDs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nome_fantasia": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "razao_social": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "cnpj": { "type": "string", "minLength": 11, "maxLength": 24 },
+        "municipio_sede": { "type": "string", "maxLength": 160 },
+        "uf": { "type": "string", "maxLength": 2 },
+        "status": { "type": "string", "enum": ["ativo", "inativo"], "maxLength": 20 },
+        "cnd_alerta_dias_padrao": { "type": "integer" },
+        "responsavel_legal": { "type": "string", "maxLength": 160 },
+        "email_contato": { "type": "string", "maxLength": 120 },
+        "telefone_contato": { "type": "string", "maxLength": 40 },
+        "observacoes": { "type": "string", "maxLength": 1500 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "created_by_nome": { "type": "string", "maxLength": 160 },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "updated_by_uid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "nome_fantasia", "razao_social", "cnpj", "status", "cnd_alerta_dias_padrao", "created_at", "created_by_uid", "created_by_nome", "updated_at"]
+    },
+    "InstitutionDocument": {
+      "title": "InstitutionDocument",
+      "description": "Documento institucional armazenado em caminho isolado da instituição.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "categoria": { "type": "string", "enum": ["Estatuto Social", "Atas", "Diretoria", "Procurações", "CEBAS / Qualificações", "Outros"], "maxLength": 40 },
+        "data_documento": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "versao": { "type": "string", "maxLength": 40 },
+        "descricao": { "type": "string", "maxLength": 1500 },
+        "file_name": { "type": "string", "maxLength": 255 },
+        "file_type": { "type": "string", "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "storage_path": { "type": "string", "maxLength": 400 },
+        "storage_mode": { "type": "string", "enum": ["storage", "firestore"], "maxLength": 20 },
+        "file_parts": { "type": "integer" },
+        "uploaded_by_uid": { "type": "string", "maxLength": 128 },
+        "uploaded_by_nome": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institution_id", "titulo", "categoria", "data_documento", "versao", "uploaded_by_uid", "uploaded_by_nome", "created_at", "updated_at"]
+    },
+    "InstitutionCnd": {
+      "title": "InstitutionCnd",
+      "description": "Certidão negativa de débitos (CND) com cálculo dinâmico de semáforo e histórico de renovação.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tipo_nome": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "orgao_emissor": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "numero_controle": { "type": "string", "maxLength": 120 },
+        "data_emissao": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "data_vencimento": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "dias_para_alerta": { "type": "integer" },
+        "observacoes": { "type": "string", "maxLength": 1500 },
+        "is_current": { "type": "boolean" },
+        "versao": { "type": "integer" },
+        "parent_cnd_id": { "type": "string", "maxLength": 128 },
+        "renewed_at": { "type": "string", "format": "date-time" },
+        "file_name": { "type": "string", "maxLength": 255 },
+        "file_type": { "type": "string", "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "storage_path": { "type": "string", "maxLength": 400 },
+        "storage_mode": { "type": "string", "enum": ["storage", "firestore"], "maxLength": 20 },
+        "file_parts": { "type": "integer" },
+        "uploaded_by_uid": { "type": "string", "maxLength": 128 },
+        "uploaded_by_nome": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institution_id", "tipo_nome", "orgao_emissor", "data_emissao", "data_vencimento", "dias_para_alerta", "is_current", "versao", "uploaded_by_uid", "uploaded_by_nome", "created_at", "updated_at"]
+    },
+    "Municipality": {
+      "title": "Municipality",
+      "description": "Município de atuação ou qualificação da instituição cliente.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "uf": { "type": "string", "minLength": 2, "maxLength": 2 },
+        "esfera_orgao": { "type": "string", "maxLength": 180 },
+        "status": { "type": "string", "enum": ["Qualificado", "Aguardando Retorno", "Ativo (Com Contrato)", "Inativo / Descadastrado"], "maxLength": 40 },
+        "data_protocolo": { "type": "string", "maxLength": 10 },
+        "data_qualificacao": { "type": "string", "maxLength": 10 },
+        "numero_processo": { "type": "string", "maxLength": 120 },
+        "observacoes": { "type": "string", "maxLength": 1500 },
+        "file_name": { "type": "string", "maxLength": 255 },
+        "file_type": { "type": "string", "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "storage_path": { "type": "string", "maxLength": 400 },
+        "storage_mode": { "type": "string", "enum": ["storage", "firestore"], "maxLength": 20 },
+        "file_parts": { "type": "integer" },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "created_by_nome": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institution_id", "nome", "uf", "esfera_orgao", "status", "created_by_uid", "created_by_nome", "created_at", "updated_at"]
+    },
+    "InstitutionContract": {
+      "title": "InstitutionContract",
+      "description": "Contrato ou termo de colaboração vinculado a um município da instituição.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "municipality_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "municipality_nome": { "type": "string", "maxLength": 160 },
+        "numero_contrato": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "objeto": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "data_inicio": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "data_fim": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "dias_para_alerta": { "type": "integer" },
+        "valor_global": { "type": "number" },
+        "valor_mensal": { "type": "number" },
+        "status_manual": { "type": "string", "enum": ["Ativo", "Rescindido"], "maxLength": 20 },
+        "observacoes": { "type": "string", "maxLength": 1500 },
+        "file_name": { "type": "string", "maxLength": 255 },
+        "file_type": { "type": "string", "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "storage_path": { "type": "string", "maxLength": 400 },
+        "storage_mode": { "type": "string", "enum": ["storage", "firestore"], "maxLength": 20 },
+        "file_parts": { "type": "integer" },
+        "uploaded_by_uid": { "type": "string", "maxLength": 128 },
+        "uploaded_by_nome": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institution_id", "municipality_id", "municipality_nome", "numero_contrato", "objeto", "data_inicio", "data_fim", "dias_para_alerta", "status_manual", "uploaded_by_uid", "uploaded_by_nome", "created_at", "updated_at"]
+    },
+    "OfficialLetter": {
+      "title": "OfficialLetter",
+      "description": "Ofício expedido ou protocolado junto a município com vínculo opcional a contrato.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "municipality_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "municipality_nome": { "type": "string", "maxLength": 160 },
+        "contract_id": { "type": "string", "maxLength": 128 },
+        "contract_numero": { "type": "string", "maxLength": 120 },
+        "numero_ano": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "data_emissao": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "assunto": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "destinatario": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Enviado", "Protocolado", "Respondido", "Pendente de Retorno"], "maxLength": 30 },
+        "observacoes": { "type": "string", "maxLength": 1500 },
+        "file_name": { "type": "string", "maxLength": 255 },
+        "file_type": { "type": "string", "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "storage_path": { "type": "string", "maxLength": 400 },
+        "storage_mode": { "type": "string", "enum": ["storage", "firestore"], "maxLength": 20 },
+        "file_parts": { "type": "integer" },
+        "proof_file_name": { "type": "string", "maxLength": 255 },
+        "proof_file_type": { "type": "string", "maxLength": 120 },
+        "proof_file_size": { "type": "number" },
+        "proof_storage_path": { "type": "string", "maxLength": 400 },
+        "proof_storage_mode": { "type": "string", "enum": ["storage", "firestore"], "maxLength": 20 },
+        "proof_file_parts": { "type": "integer" },
+        "uploaded_by_uid": { "type": "string", "maxLength": 128 },
+        "uploaded_by_nome": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institution_id", "municipality_id", "municipality_nome", "numero_ano", "data_emissao", "assunto", "destinatario", "status", "uploaded_by_uid", "uploaded_by_nome", "created_at", "updated_at"]
+    },
+    "InstitutionFilePart": {
+      "title": "InstitutionFilePart",
+      "description": "Fragmento Base64 de anexo institucional quando armazenado em subcoleção isolada do Firestore (fallback de Storage).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ordem": { "type": "integer" },
+        "conteudo": { "type": "string", "maxLength": 700000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ordem", "conteudo", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -777,6 +971,34 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Trilha de auditoria append-only e imutável."
+    },
+    "/institutions/{institutionId}": {
+      "schema": { "$ref": "#/entities/Institution" },
+      "description": "Instituições clientes isoladas por ID."
+    },
+    "/institutions/{institutionId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/InstitutionDocument" },
+      "description": "Repositório isolado de documentos institucionais."
+    },
+    "/institutions/{institutionId}/cnds/{cndId}": {
+      "schema": { "$ref": "#/entities/InstitutionCnd" },
+      "description": "Controle dinâmico de CNDs e histórico de renovações."
+    },
+    "/institutions/{institutionId}/municipalities/{municipalityId}": {
+      "schema": { "$ref": "#/entities/Municipality" },
+      "description": "Municípios de qualificação e atuação da instituição."
+    },
+    "/institutions/{institutionId}/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/InstitutionContract" },
+      "description": "Contratos e termos vinculados aos municípios da instituição."
+    },
+    "/institutions/{institutionId}/official_letters/{letterId}": {
+      "schema": { "$ref": "#/entities/OfficialLetter" },
+      "description": "Ofícios e comprovantes vinculados aos municípios e contratos."
+    },
+    "/institutions/{institutionId}/{collectionName}/{docId}/arquivo_partes/{parteId}": {
+      "schema": { "$ref": "#/entities/InstitutionFilePart" },
+      "description": "Fragmentos Base64 isolados de anexos institucionais."
     }
   }
 }

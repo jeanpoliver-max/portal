@@ -4,6 +4,7 @@ import {
   Activity,
   AlertOctagon,
   ArrowLeftRight,
+  Building2,
   CalendarClock,
   FileText,
   GraduationCap,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { FilterBar } from './components/FilterBar';
+import { InstitutionsModule } from './components/InstitutionsModule';
 import { LgpdPage } from './components/LgpdPage';
 import { LoginScreen } from './components/LoginScreen';
 import { MasterAccessPanel } from './components/MasterAccessPanel';
@@ -40,6 +42,7 @@ import {
 import {
   ROLE_LABELS,
   acceptLgpdTerms,
+  canUserAccessInstitutions,
   canUserOpenAdminArea,
   clearMustChangePasswordFlag,
   getEffectiveUnitPermissions,
@@ -140,7 +143,7 @@ export default function App() {
   const [pendingEmailVerifyUser, setPendingEmailVerifyUser] = useState<User | null>(null);
   const [showLgpdRoute, setShowLgpdRoute] = useState<boolean>(() => isLgpdUrl());
 
-  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access'>('portal');
+  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access' | 'institutions'>('portal');
   const [masterInitialSubTab, setMasterInitialSubTab] = useState<'usuarios' | 'auditoria'>(
     'usuarios'
   );
@@ -402,6 +405,8 @@ export default function App() {
 
     const viewKey = showLgpdRoute
       ? '/lgpd'
+      : activeView === 'institutions'
+      ? '/instituicoes'
       : activeView === 'master_access'
       ? `/master-access/${masterInitialSubTab}`
       : activeView === 'admin'
@@ -474,6 +479,10 @@ export default function App() {
     portalUser &&
       isPortalUserActiveAndValid(portalUser) &&
       (portalUser.role === 'master_admin' || portalUser.can_register_users)
+  );
+
+  const canOpenInstitutions = Boolean(
+    portalUser && canUserAccessInstitutions(portalUser)
   );
 
   const handleAuditAction = useCallback(
@@ -992,7 +1001,9 @@ export default function App() {
                 /
               </span>
               <span className="truncate font-medium text-slate-600">
-                {activeView === 'master_access'
+                {activeView === 'institutions'
+                  ? 'Instituições'
+                  : activeView === 'master_access'
                   ? portalUser.role === 'master_admin'
                     ? 'Cadastro Master de Acesso e Auditoria'
                     : 'Pré-Cadastro Delegado de Acessos'
@@ -1014,6 +1025,25 @@ export default function App() {
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
                 Unidades
+              </button>
+            )}
+
+            {canOpenInstitutions && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!enforceActiveSessionOrLogout()) return;
+                  setActiveView(activeView === 'institutions' ? 'portal' : 'institutions');
+                  setMobileNavOpen(false);
+                }}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === 'institutions'
+                    ? 'border border-[#00609e]/40 bg-[#00609e]/10 text-[#00609e]'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Building2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Instituições</span>
               </button>
             )}
 
@@ -1109,7 +1139,12 @@ export default function App() {
 
         {/* Viewport Content */}
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6 lg:p-8">
-          {activeView === 'master_access' && canOpenMasterAccess ? (
+          {activeView === 'institutions' && canOpenInstitutions ? (
+            <InstitutionsModule
+              portalUser={portalUser}
+              onToast={showToast}
+            />
+          ) : activeView === 'master_access' && canOpenMasterAccess ? (
             <MasterAccessPanel
               currentUser={portalUser}
               units={store.units}

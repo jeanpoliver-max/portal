@@ -1,0 +1,95 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // 1. Default Deny Global
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedMaster() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email.lower() == 'jeanp.oliver@gmail.com';
+    }
+
+    function portalUserPath() {
+      return /databases/ai-studio-painelgerencialu-fb9af89a-2461-45e1-888f-122fa9ed3053/documents/portal_users/$(request.auth.uid);
+    }
+
+    function hasPortalUser() {
+      return isVerifiedUser() && firestore.exists(portalUserPath());
+    }
+
+    function portalUser() {
+      return firestore.get(portalUserPath()).data;
+    }
+
+    function isUserActiveAndValid(u) {
+      return u.status == 'ativo'
+        && (u.access_expires_at == null || u.access_expires_at > request.time);
+    }
+
+    function isMasterAdmin() {
+      return isBootstrappedMaster() || (
+        hasPortalUser()
+        && isUserActiveAndValid(portalUser())
+        && portalUser().role == 'master_admin'
+      );
+    }
+
+    function hasInstitutionAccess(instId) {
+      return isMasterAdmin() || (
+        hasPortalUser()
+        && isUserActiveAndValid(portalUser())
+        && ('allowed_institutions' in portalUser())
+        && (instId in portalUser().allowed_institutions || '*' in portalUser().allowed_institutions)
+        && ('institution_permissions' in portalUser())
+        && portalUser().institution_permissions.can_view == true
+      );
+    }
+
+    function hasInstitutionPerm(instId, permKey) {
+      return isMasterAdmin() || (
+        hasInstitutionAccess(instId)
+        && portalUser().institution_permissions[permKey] == true
+      );
+    }
+
+    function isValidUploadFile() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('application/pdf')
+          || request.resource.contentType.matches('application/msword')
+          || request.resource.contentType.matches('application/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document')
+          || request.resource.contentType.matches('image/jpeg')
+          || request.resource.contentType.matches('image/png')
+        );
+    }
+
+    // 2. Isolamento total por instituição no Storage
+    match /institutions/{institutionId}/{folder}/{docId}/{fileName} {
+      allow read: if hasInstitutionPerm(institutionId, 'can_download')
+        || hasInstitutionPerm(institutionId, 'can_view');
+
+      allow create, update: if folder in ['docs', 'cnds', 'municipalities', 'contracts', 'official_letters']
+        && isValidUploadFile()
+        && (
+          hasInstitutionPerm(institutionId, 'can_upload')
+          || (folder == 'docs' && hasInstitutionPerm(institutionId, 'can_manage_documents'))
+          || (folder == 'cnds' && hasInstitutionPerm(institutionId, 'can_manage_cnds'))
+          || (folder == 'municipalities' && hasInstitutionPerm(institutionId, 'can_manage_municipalities'))
+          || (folder == 'contracts' && hasInstitutionPerm(institutionId, 'can_manage_contracts'))
+          || (folder == 'official_letters' && hasInstitutionPerm(institutionId, 'can_manage_letters'))
+        );
+
+      allow delete: if hasInstitutionPerm(institutionId, 'can_delete');
+    }
+  }
+}

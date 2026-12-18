@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { BOOTSTRAPPED_ADMIN_EMAIL, db, signOutAdmin } from '../firebase';
 import {
+  InstitutionPermissions,
   PortalInvite,
   PortalRole,
   PortalUser,
@@ -55,6 +56,45 @@ export const FULL_OPERATIONAL_FLAGS: UnitPermissionFlags = {
   can_delete: true,
 };
 
+export const EMPTY_INSTITUTION_PERMISSIONS: InstitutionPermissions = {
+  can_view: false,
+  can_manage_institutions: false,
+  can_manage_documents: false,
+  can_manage_cnds: false,
+  can_manage_municipalities: false,
+  can_manage_contracts: false,
+  can_manage_letters: false,
+  can_upload: false,
+  can_download: false,
+  can_delete: false,
+};
+
+export const READ_ONLY_INSTITUTION_PERMISSIONS: InstitutionPermissions = {
+  can_view: true,
+  can_manage_institutions: false,
+  can_manage_documents: false,
+  can_manage_cnds: false,
+  can_manage_municipalities: false,
+  can_manage_contracts: false,
+  can_manage_letters: false,
+  can_upload: false,
+  can_download: true,
+  can_delete: false,
+};
+
+export const FULL_INSTITUTION_PERMISSIONS: InstitutionPermissions = {
+  can_view: true,
+  can_manage_institutions: true,
+  can_manage_documents: true,
+  can_manage_cnds: true,
+  can_manage_municipalities: true,
+  can_manage_contracts: true,
+  can_manage_letters: true,
+  can_upload: true,
+  can_download: true,
+  can_delete: true,
+};
+
 export const ROLE_LABELS: Record<PortalRole, string> = {
   master_admin: 'Master Admin',
   delegated_manager: 'Gestor Delegado',
@@ -92,6 +132,39 @@ export function normalizeUnitPermissionsMap(raw: unknown): UnitPermissionsMap {
   return result;
 }
 
+export function normalizeAllowedInstitutions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  raw.forEach((item) => {
+    if (typeof item !== 'string') return;
+    const clean = item === '*' ? '*' : item.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    if (out.length < 50) out.push(clean);
+  });
+  return out;
+}
+
+export function normalizeInstitutionPermissions(raw: unknown): InstitutionPermissions {
+  if (!raw || typeof raw !== 'object') {
+    return { ...EMPTY_INSTITUTION_PERMISSIONS };
+  }
+  const r = raw as Partial<InstitutionPermissions>;
+  return {
+    can_view: Boolean(r.can_view),
+    can_manage_institutions: Boolean(r.can_manage_institutions),
+    can_manage_documents: Boolean(r.can_manage_documents),
+    can_manage_cnds: Boolean(r.can_manage_cnds),
+    can_manage_municipalities: Boolean(r.can_manage_municipalities),
+    can_manage_contracts: Boolean(r.can_manage_contracts),
+    can_manage_letters: Boolean(r.can_manage_letters),
+    can_upload: Boolean(r.can_upload),
+    can_download: Boolean(r.can_download),
+    can_delete: Boolean(r.can_delete),
+  };
+}
+
 function hydratePortalUser(uid: string, raw: Record<string, unknown>): PortalUser {
   return {
     uid: String(raw.uid || uid),
@@ -106,6 +179,8 @@ function hydratePortalUser(uid: string, raw: Record<string, unknown>): PortalUse
     status: raw.status === 'inativo' ? 'inativo' : 'ativo',
     can_register_users: Boolean(raw.can_register_users),
     unit_permissions: normalizeUnitPermissionsMap(raw.unit_permissions),
+    allowed_institutions: normalizeAllowedInstitutions(raw.allowed_institutions),
+    institution_permissions: normalizeInstitutionPermissions(raw.institution_permissions),
     access_expires_at: firestoreTimestampToIso(raw.access_expires_at),
     must_change_password: Boolean(raw.must_change_password),
     created_at: firestoreTimestampToIso(raw.created_at) || new Date().toISOString(),
@@ -135,6 +210,8 @@ function hydratePortalInvite(id: string, raw: Record<string, unknown>): PortalIn
     status: raw.status === 'inativo' ? 'inativo' : 'ativo',
     can_register_users: Boolean(raw.can_register_users),
     unit_permissions: normalizeUnitPermissionsMap(raw.unit_permissions),
+    allowed_institutions: normalizeAllowedInstitutions(raw.allowed_institutions),
+    institution_permissions: normalizeInstitutionPermissions(raw.institution_permissions),
     access_expires_at: firestoreTimestampToIso(raw.access_expires_at),
     must_change_password: Boolean(raw.must_change_password),
     created_at: firestoreTimestampToIso(raw.created_at) || new Date().toISOString(),
@@ -217,6 +294,45 @@ export function canUserOpenAdminArea(
   );
 }
 
+export function canUserAccessInstitutions(user: PortalUser | null | undefined): boolean {
+  if (!user || !isPortalUserActiveAndValid(user)) return false;
+  if (user.role === 'master_admin') return true;
+  const allowed = user.allowed_institutions || [];
+  const perms = user.institution_permissions;
+  return allowed.length > 0 && Boolean(perms?.can_view);
+}
+
+export function canUserAccessInstitution(
+  user: PortalUser | null | undefined,
+  institutionId: string
+): boolean {
+  if (!user || !isPortalUserActiveAndValid(user)) return false;
+  if (user.role === 'master_admin') return true;
+  const allowed = user.allowed_institutions || [];
+  if (!user.institution_permissions?.can_view) return false;
+  return allowed.includes('*') || allowed.includes(institutionId);
+}
+
+export function getEffectiveInstitutionPermissions(
+  user: PortalUser | null | undefined,
+  institutionId?: string
+): InstitutionPermissions {
+  if (!user || !isPortalUserActiveAndValid(user)) {
+    return { ...EMPTY_INSTITUTION_PERMISSIONS };
+  }
+  if (user.role === 'master_admin') {
+    return { ...FULL_INSTITUTION_PERMISSIONS };
+  }
+  const allowed = user.allowed_institutions || [];
+  const hasInst = institutionId
+    ? allowed.includes('*') || allowed.includes(institutionId)
+    : allowed.length > 0;
+  if (!hasInst) {
+    return { ...EMPTY_INSTITUTION_PERMISSIONS };
+  }
+  return normalizeInstitutionPermissions(user.institution_permissions);
+}
+
 export type SessionResolution =
   | { ok: true; portalUser: PortalUser }
   | {
@@ -265,6 +381,8 @@ export async function resolvePortalSession(
       status: 'ativo' as PortalUserStatus,
       can_register_users: true,
       unit_permissions: { '*': { ...FULL_OPERATIONAL_FLAGS } },
+      allowed_institutions: ['*'],
+      institution_permissions: { ...FULL_INSTITUTION_PERMISSIONS },
       access_expires_at: null,
       must_change_password: false,
       created_at: serverTimestamp(),
@@ -333,6 +451,9 @@ export async function resolvePortalSession(
       status: inv.status,
       can_register_users: inv.can_register_users,
       unit_permissions: inv.unit_permissions,
+      allowed_institutions: inv.allowed_institutions || [],
+      institution_permissions:
+        inv.institution_permissions || { ...EMPTY_INSTITUTION_PERMISSIONS },
       access_expires_at: inv.access_expires_at
         ? Timestamp.fromDate(new Date(inv.access_expires_at))
         : null,
@@ -502,6 +623,8 @@ export interface UpsertPortalAccessInput {
   status: PortalUserStatus;
   can_register_users: boolean;
   unit_permissions: UnitPermissionsMap;
+  allowed_institutions?: string[];
+  institution_permissions?: InstitutionPermissions;
   access_expires_at: string | null; // ISO UTC string or null
   must_change_password: boolean;
 }
@@ -533,6 +656,14 @@ export async function createPortalInvite(
     status: actor.role === 'master_admin' ? input.status : ('ativo' as PortalUserStatus),
     can_register_users: effectiveCanRegister,
     unit_permissions: normalizeUnitPermissionsMap(input.unit_permissions),
+    allowed_institutions:
+      actor.role === 'master_admin'
+        ? normalizeAllowedInstitutions(input.allowed_institutions)
+        : [],
+    institution_permissions:
+      actor.role === 'master_admin'
+        ? normalizeInstitutionPermissions(input.institution_permissions)
+        : { ...EMPTY_INSTITUTION_PERMISSIONS },
     access_expires_at: input.access_expires_at
       ? Timestamp.fromDate(new Date(input.access_expires_at))
       : null,
@@ -576,6 +707,8 @@ export async function updatePortalInvite(
     status: input.status,
     can_register_users: input.can_register_users,
     unit_permissions: normalizeUnitPermissionsMap(input.unit_permissions),
+    allowed_institutions: normalizeAllowedInstitutions(input.allowed_institutions),
+    institution_permissions: normalizeInstitutionPermissions(input.institution_permissions),
     access_expires_at: input.access_expires_at
       ? Timestamp.fromDate(new Date(input.access_expires_at))
       : null,
@@ -614,11 +747,16 @@ export async function updatePortalUserByMaster(
   const becameActive = prevUser.status === 'inativo' && input.status === 'ativo';
 
   const nextPerms = normalizeUnitPermissionsMap(input.unit_permissions);
+  const nextInstAllowed = normalizeAllowedInstitutions(input.allowed_institutions);
+  const nextInstPerms = normalizeInstitutionPermissions(input.institution_permissions);
   const permissionsChanged =
     prevUser.role !== input.role ||
     prevUser.can_register_users !== input.can_register_users ||
     prevUser.access_expires_at !== input.access_expires_at ||
-    JSON.stringify(prevUser.unit_permissions) !== JSON.stringify(nextPerms);
+    JSON.stringify(prevUser.unit_permissions) !== JSON.stringify(nextPerms) ||
+    JSON.stringify(prevUser.allowed_institutions || []) !== JSON.stringify(nextInstAllowed) ||
+    JSON.stringify(prevUser.institution_permissions || EMPTY_INSTITUTION_PERMISSIONS) !==
+      JSON.stringify(nextInstPerms);
 
   await updateDoc(userRef, {
     email: input.email.trim().toLowerCase().slice(0, 120),
@@ -630,6 +768,8 @@ export async function updatePortalUserByMaster(
     status: input.status,
     can_register_users: input.can_register_users,
     unit_permissions: nextPerms,
+    allowed_institutions: nextInstAllowed,
+    institution_permissions: nextInstPerms,
     access_expires_at: input.access_expires_at
       ? Timestamp.fromDate(new Date(input.access_expires_at))
       : null,

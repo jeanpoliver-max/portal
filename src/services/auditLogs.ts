@@ -72,6 +72,7 @@ export interface RecordAuditParams {
   target_id: string;
   action_summary: string;
   route?: string;
+  institution_id?: string | null;
   metadata?: Record<string, string | number | boolean | null>;
 }
 
@@ -137,6 +138,13 @@ export async function recordAuditEvent(params: RecordAuditParams): Promise<void>
     route: currentRoute,
   };
 
+  if (params.institution_id && params.institution_id.trim()) {
+    payload.institution_id = params.institution_id
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 128);
+  }
+
   if (Object.keys(sanitizedMeta).length > 0) {
     payload.metadata = sanitizedMeta;
   }
@@ -171,6 +179,7 @@ export async function fetchAuditLogs(maxLogs = 500): Promise<AuditLogEntry[]> {
       target_id: String(raw.target_id || ''),
       action_summary: String(raw.action_summary || ''),
       route: String(raw.route || '/'),
+      institution_id: raw.institution_id ? String(raw.institution_id) : null,
       metadata:
         raw.metadata && typeof raw.metadata === 'object'
           ? (raw.metadata as Record<string, string | number | boolean | null>)
@@ -211,6 +220,7 @@ export function exportAuditLogsCsv(logs: AuditLogEntry[]): void {
     'Projeto/Unidade Alvo',
     'Entidade',
     'ID Alvo',
+    'ID Instituição',
     'Resumo da Ação',
     'Rota',
     'Metadados',
@@ -232,6 +242,7 @@ export function exportAuditLogsCsv(logs: AuditLogEntry[]): void {
         l.target_project_or_unit,
         l.target_entity,
         l.target_id,
+        l.institution_id || '',
         l.action_summary,
         l.route,
         l.metadata ? JSON.stringify(l.metadata) : '',

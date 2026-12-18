@@ -118,6 +118,97 @@ service cloud.firestore {
       );
     }
 
+    function hasInstitutionAccess(instId) {
+      return isMasterAdmin() || (
+        isActivePortalUser()
+        && ('allowed_institutions' in currentUserData())
+        && currentUserData().allowed_institutions is list
+        && (
+          instId in currentUserData().allowed_institutions
+          || '*' in currentUserData().allowed_institutions
+        )
+        && ('institution_permissions' in currentUserData())
+        && currentUserData().institution_permissions is map
+        && currentUserData().institution_permissions.can_view == true
+      );
+    }
+
+    function hasInstitutionPerm(instId, permKey) {
+      return isMasterAdmin() || (
+        hasInstitutionAccess(instId)
+        && (permKey in currentUserData().institution_permissions)
+        && currentUserData().institution_permissions[permKey] == true
+      );
+    }
+
+    function isValidAllowedInstitutionsList(arr) {
+      return arr is list
+        && arr.size() <= 50
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 128));
+    }
+
+    function isValidInstitutionPermissionsMap(p) {
+      return p is map
+        && p.keys().hasAll([
+          'can_view',
+          'can_manage_institutions',
+          'can_manage_documents',
+          'can_manage_cnds',
+          'can_manage_municipalities',
+          'can_manage_contracts',
+          'can_manage_letters',
+          'can_upload',
+          'can_download',
+          'can_delete'
+        ])
+        && p.keys().hasOnly([
+          'can_view',
+          'can_manage_institutions',
+          'can_manage_documents',
+          'can_manage_cnds',
+          'can_manage_municipalities',
+          'can_manage_contracts',
+          'can_manage_letters',
+          'can_upload',
+          'can_download',
+          'can_delete'
+        ])
+        && p.can_view is bool
+        && p.can_manage_institutions is bool
+        && p.can_manage_documents is bool
+        && p.can_manage_cnds is bool
+        && p.can_manage_municipalities is bool
+        && p.can_manage_contracts is bool
+        && p.can_manage_letters is bool
+        && p.can_upload is bool
+        && p.can_download is bool
+        && p.can_delete is bool;
+    }
+
+    function isOptionalInstitutionRbacValid(data) {
+      return (!('allowed_institutions' in data) || isValidAllowedInstitutionsList(data.allowed_institutions))
+        && (!('institution_permissions' in data) || isValidInstitutionPermissionsMap(data.institution_permissions));
+    }
+
+    function isSameOptField(a, b, key) {
+      return (!(key in a) && !(key in b)) || ((key in a) && (key in b) && a[key] == b[key]);
+    }
+
+    function isValidOptDateStr(data, key) {
+      return !(key in data)
+        || data[key] == null
+        || (data[key] is string && (data[key].size() == 0 || isValidDateStr(data[key])));
+    }
+
+    function isValidOptFileMeta(data, prefix) {
+      return (!(prefix + 'file_name' in data) || (data[prefix + 'file_name'] is string && data[prefix + 'file_name'].size() <= 255))
+        && (!(prefix + 'file_type' in data) || (data[prefix + 'file_type'] is string && data[prefix + 'file_type'].size() <= 120))
+        && (!(prefix + 'file_size' in data) || isNonNegNumber(data[prefix + 'file_size']))
+        && (!(prefix + 'storage_path' in data) || (data[prefix + 'storage_path'] is string && data[prefix + 'storage_path'].size() <= 400))
+        && (!(prefix + 'storage_mode' in data) || (data[prefix + 'storage_mode'] is string && data[prefix + 'storage_mode'].size() <= 20 && data[prefix + 'storage_mode'] in ['storage', 'firestore']))
+        && (!(prefix + 'file_parts' in data) || (data[prefix + 'file_parts'] is int && data[prefix + 'file_parts'] >= 0 && data[prefix + 'file_parts'] <= 20));
+    }
+
     // 3. Validadores de RBAC e Auditoria
     function isValidUnitPermissionFlags(f) {
       return f is map
@@ -225,6 +316,7 @@ service cloud.firestore {
         && isValidUnitPermissionsMap(data.unit_permissions)
         && (data.access_expires_at == null || data.access_expires_at is timestamp)
         && data.must_change_password is bool
+        && isOptionalInstitutionRbacValid(data)
         && data.created_at is timestamp
         && isValidId(data.created_by_uid)
         && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
@@ -248,6 +340,7 @@ service cloud.firestore {
         && isValidPortalStatus(data.status)
         && data.can_register_users is bool
         && isValidUnitPermissionsMap(data.unit_permissions)
+        && isOptionalInstitutionRbacValid(data)
         && (data.access_expires_at == null || data.access_expires_at is timestamp)
         && data.must_change_password is bool
         && data.created_at is timestamp
@@ -289,7 +382,150 @@ service cloud.firestore {
         && data.target_id is string && data.target_id.size() <= 160
         && data.action_summary is string && data.action_summary.size() >= 1 && data.action_summary.size() <= 500
         && data.route is string && data.route.size() <= 200
+        && (!('institution_id' in data) || (data.institution_id is string && data.institution_id.size() <= 128))
         && (!('metadata' in data) || (data.metadata is map && data.metadata.keys().size() <= 12));
+    }
+
+    // 3b. Validadores do Módulo Instituições
+    function isValidInstitution(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.nome_fantasia is string && data.nome_fantasia.size() >= 1 && data.nome_fantasia.size() <= 200
+        && data.razao_social is string && data.razao_social.size() >= 1 && data.razao_social.size() <= 220
+        && data.cnpj is string && data.cnpj.size() >= 11 && data.cnpj.size() <= 24
+        && data.municipio_sede is string && data.municipio_sede.size() <= 160
+        && data.uf is string && data.uf.size() <= 2
+        && data.status is string && data.status.size() <= 20 && data.status in ['ativo', 'inativo']
+        && data.cnd_alerta_dias_padrao is int && data.cnd_alerta_dias_padrao >= 1 && data.cnd_alerta_dias_padrao <= 365
+        && (!('responsavel_legal' in data) || (data.responsavel_legal is string && data.responsavel_legal.size() <= 160))
+        && (!('email_contato' in data) || (data.email_contato is string && data.email_contato.size() <= 120))
+        && (!('telefone_contato' in data) || (data.telefone_contato is string && data.telefone_contato.size() <= 40))
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 1500))
+        && data.created_at is timestamp
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && data.updated_at is timestamp
+        && (!('updated_by_uid' in data) || isValidId(data.updated_by_uid));
+    }
+
+    function isValidInstitutionDoc(data, docId, instId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 200
+        && data.categoria is string && data.categoria.size() <= 40 && data.categoria in [
+          'Estatuto Social',
+          'Atas',
+          'Diretoria',
+          'Procurações',
+          'CEBAS / Qualificações',
+          'Outros'
+        ]
+        && isValidDateStr(data.data_documento)
+        && data.versao is string && data.versao.size() <= 40
+        && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 1500))
+        && isValidOptFileMeta(data, '')
+        && isValidId(data.uploaded_by_uid)
+        && data.uploaded_by_nome is string && data.uploaded_by_nome.size() >= 1 && data.uploaded_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidInstitutionCnd(data, docId, instId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && data.tipo_nome is string && data.tipo_nome.size() >= 1 && data.tipo_nome.size() <= 200
+        && data.orgao_emissor is string && data.orgao_emissor.size() >= 1 && data.orgao_emissor.size() <= 180
+        && data.numero_controle is string && data.numero_controle.size() <= 120
+        && isValidDateStr(data.data_emissao)
+        && isValidDateStr(data.data_vencimento)
+        && data.dias_para_alerta is int && data.dias_para_alerta >= 0 && data.dias_para_alerta <= 365
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 1500))
+        && data.is_current is bool
+        && data.versao is int && data.versao >= 1 && data.versao <= 1000
+        && (!('parent_cnd_id' in data) || data.parent_cnd_id == null || isValidId(data.parent_cnd_id))
+        && (!('renewed_at' in data) || data.renewed_at == null || data.renewed_at is timestamp)
+        && isValidOptFileMeta(data, '')
+        && isValidId(data.uploaded_by_uid)
+        && data.uploaded_by_nome is string && data.uploaded_by_nome.size() >= 1 && data.uploaded_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidMunicipality(data, docId, instId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 160
+        && data.uf is string && data.uf.size() == 2
+        && data.esfera_orgao is string && data.esfera_orgao.size() <= 180
+        && data.status is string && data.status.size() <= 40 && data.status in [
+          'Qualificado',
+          'Aguardando Retorno',
+          'Ativo (Com Contrato)',
+          'Inativo / Descadastrado'
+        ]
+        && isValidOptDateStr(data, 'data_protocolo')
+        && isValidOptDateStr(data, 'data_qualificacao')
+        && (!('numero_processo' in data) || (data.numero_processo is string && data.numero_processo.size() <= 120))
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 1500))
+        && isValidOptFileMeta(data, '')
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidInstitutionContract(data, docId, instId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && isValidId(data.municipality_id)
+        && data.municipality_nome is string && data.municipality_nome.size() >= 1 && data.municipality_nome.size() <= 160
+        && data.numero_contrato is string && data.numero_contrato.size() >= 1 && data.numero_contrato.size() <= 120
+        && data.objeto is string && data.objeto.size() >= 1 && data.objeto.size() <= 600
+        && isValidDateStr(data.data_inicio)
+        && isValidDateStr(data.data_fim)
+        && data.dias_para_alerta is int && data.dias_para_alerta >= 0 && data.dias_para_alerta <= 365
+        && (!('valor_global' in data) || data.valor_global == null || isNonNegNumber(data.valor_global))
+        && (!('valor_mensal' in data) || data.valor_mensal == null || isNonNegNumber(data.valor_mensal))
+        && data.status_manual is string && data.status_manual.size() <= 20 && data.status_manual in ['Ativo', 'Rescindido']
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 1500))
+        && isValidOptFileMeta(data, '')
+        && isValidId(data.uploaded_by_uid)
+        && data.uploaded_by_nome is string && data.uploaded_by_nome.size() >= 1 && data.uploaded_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidOfficialLetter(data, docId, instId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && isValidId(data.municipality_id)
+        && data.municipality_nome is string && data.municipality_nome.size() >= 1 && data.municipality_nome.size() <= 160
+        && (!('contract_id' in data) || data.contract_id == null || isValidId(data.contract_id))
+        && (!('contract_numero' in data) || data.contract_numero == null || (data.contract_numero is string && data.contract_numero.size() <= 120))
+        && data.numero_ano is string && data.numero_ano.size() >= 1 && data.numero_ano.size() <= 80
+        && isValidDateStr(data.data_emissao)
+        && data.assunto is string && data.assunto.size() >= 1 && data.assunto.size() <= 300
+        && data.destinatario is string && data.destinatario.size() >= 1 && data.destinatario.size() <= 200
+        && data.status is string && data.status.size() <= 30 && data.status in [
+          'Enviado',
+          'Protocolado',
+          'Respondido',
+          'Pendente de Retorno'
+        ]
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 1500))
+        && isValidOptFileMeta(data, '')
+        && isValidOptFileMeta(data, 'proof_')
+        && isValidId(data.uploaded_by_uid)
+        && data.uploaded_by_nome is string && data.uploaded_by_nome.size() >= 1 && data.uploaded_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidInstitutionFilePart(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.ordem is int && data.ordem >= 1 && data.ordem <= 30
+        && data.conteudo is string && data.conteudo.size() >= 1 && data.conteudo.size() <= 700000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
     }
 
     // 4. Validadores de Entidade de Negócio (Blueprints)
@@ -771,6 +1007,8 @@ service cloud.firestore {
           'status',
           'can_register_users',
           'unit_permissions',
+          'allowed_institutions',
+          'institution_permissions',
           'access_expires_at',
           'must_change_password',
           'created_at',
@@ -810,6 +1048,20 @@ service cloud.firestore {
             && incoming().status == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.status
             && incoming().can_register_users == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.can_register_users
             && incoming().unit_permissions == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.unit_permissions
+            && (
+              ('allowed_institutions' in get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data)
+                ? (('allowed_institutions' in incoming()) && incoming().allowed_institutions == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.allowed_institutions)
+                : (!('allowed_institutions' in incoming()) || incoming().allowed_institutions == [])
+            )
+            && (
+              ('institution_permissions' in get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data)
+                ? (('institution_permissions' in incoming()) && incoming().institution_permissions == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.institution_permissions)
+                : (!('institution_permissions' in incoming()) || (
+                    incoming().institution_permissions is map
+                    && incoming().institution_permissions.can_view == false
+                    && incoming().institution_permissions.can_manage_institutions == false
+                  ))
+            )
             && incoming().access_expires_at == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.access_expires_at
             && incoming().must_change_password == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.must_change_password
             && incoming().created_by_uid == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.created_by_uid
@@ -841,6 +1093,8 @@ service cloud.firestore {
               'status',
               'can_register_users',
               'unit_permissions',
+              'allowed_institutions',
+              'institution_permissions',
               'access_expires_at',
               'must_change_password',
               'inactivated_at',
@@ -873,6 +1127,8 @@ service cloud.firestore {
             && incoming().status == existing().status
             && incoming().can_register_users == existing().can_register_users
             && incoming().unit_permissions == existing().unit_permissions
+            && isSameOptField(incoming(), existing(), 'allowed_institutions')
+            && isSameOptField(incoming(), existing(), 'institution_permissions')
             && incoming().access_expires_at == existing().access_expires_at
             && incoming().inactivated_at == existing().inactivated_at
             && incoming().inactivated_by_uid == existing().inactivated_by_uid
@@ -924,6 +1180,8 @@ service cloud.firestore {
           'status',
           'can_register_users',
           'unit_permissions',
+          'allowed_institutions',
+          'institution_permissions',
           'access_expires_at',
           'must_change_password',
           'created_at',
@@ -958,6 +1216,8 @@ service cloud.firestore {
           'status',
           'can_register_users',
           'unit_permissions',
+          'allowed_institutions',
+          'institution_permissions',
           'access_expires_at',
           'must_change_password'
         ])
@@ -1009,6 +1269,7 @@ service cloud.firestore {
           'target_id',
           'action_summary',
           'route',
+          'institution_id',
           'metadata'
         ])
         && isValidAuditLog(incoming(), logId)
@@ -1031,6 +1292,312 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nome', 'role'])
         && incoming().createdAt == existing().createdAt;
       allow delete: if isMasterAdmin() && isValidId(adminId) && request.auth.uid != adminId;
+    }
+
+    // 9. Módulo Instituições (Isolamento Lógico Total por institutionId)
+    match /institutions/{institutionId} {
+      allow get: if isValidId(institutionId) && hasInstitutionAccess(institutionId);
+      allow list: if isMasterAdmin() || (
+        isActivePortalUser()
+        && ('allowed_institutions' in currentUserData())
+        && currentUserData().allowed_institutions is list
+        && ('institution_permissions' in currentUserData())
+        && currentUserData().institution_permissions is map
+        && currentUserData().institution_permissions.can_view == true
+        && (
+          existing().id in currentUserData().allowed_institutions
+          || '*' in currentUserData().allowed_institutions
+        )
+      );
+      allow create: if isValidId(institutionId)
+        && hasInstitutionPerm(institutionId, 'can_manage_institutions')
+        && incoming().keys().hasAll([
+          'id', 'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
+          'status', 'cnd_alerta_dias_padrao', 'created_at', 'created_by_uid', 'created_by_nome', 'updated_at'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
+          'status', 'cnd_alerta_dias_padrao', 'responsavel_legal', 'email_contato', 'telefone_contato',
+          'observacoes', 'created_at', 'created_by_uid', 'created_by_nome', 'updated_at', 'updated_by_uid'
+        ])
+        && isValidInstitution(incoming(), institutionId)
+        && incoming().created_by_uid == request.auth.uid
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isValidId(institutionId)
+        && isValidInstitution(incoming(), institutionId)
+        && (hasInstitutionPerm(institutionId, 'can_manage_institutions') || hasInstitutionPerm(institutionId, 'can_manage_cnds'))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
+          'status', 'cnd_alerta_dias_padrao', 'responsavel_legal', 'email_contato', 'telefone_contato',
+          'observacoes', 'updated_at', 'updated_by_uid'
+        ])
+        && incoming().id == existing().id
+        && incoming().created_at == existing().created_at
+        && incoming().created_by_uid == existing().created_by_uid
+        && incoming().created_by_nome == existing().created_by_nome
+        && incoming().updated_at == request.time;
+      allow delete: if isValidId(institutionId) && (
+        isMasterAdmin() || (
+          hasInstitutionPerm(institutionId, 'can_manage_institutions')
+          && hasInstitutionPerm(institutionId, 'can_delete')
+        )
+      );
+
+      // 9.1 Documentos Institucionais
+      match /documents/{docId} {
+        allow get: if isValidId(institutionId) && isValidId(docId) && hasInstitutionAccess(institutionId);
+        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow create: if isValidId(institutionId) && isValidId(docId)
+          && (hasInstitutionPerm(institutionId, 'can_manage_documents') || hasInstitutionPerm(institutionId, 'can_upload'))
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'titulo', 'categoria', 'data_documento', 'versao',
+            'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'titulo', 'categoria', 'data_documento', 'versao', 'descricao',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidInstitutionDoc(incoming(), docId, institutionId)
+          && incoming().uploaded_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(docId)
+          && isValidInstitutionDoc(incoming(), docId, institutionId)
+          && (hasInstitutionPerm(institutionId, 'can_manage_documents') || hasInstitutionPerm(institutionId, 'can_upload'))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'titulo', 'categoria', 'data_documento', 'versao', 'descricao',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().created_at == existing().created_at
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(docId) && hasInstitutionPerm(institutionId, 'can_delete');
+
+        match /arquivo_partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(docId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
+          allow list: if isValidId(institutionId) && isValidId(docId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(docId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_documents'))
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(docId) && isValidId(parteId)
+            && (hasInstitutionPerm(institutionId, 'can_delete') || hasInstitutionPerm(institutionId, 'can_upload'));
+        }
+      }
+
+      // 9.2 CNDs e Certidões com Histórico de Renovação
+      match /cnds/{cndId} {
+        allow get: if isValidId(institutionId) && isValidId(cndId) && hasInstitutionAccess(institutionId);
+        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow create: if isValidId(institutionId) && isValidId(cndId)
+          && (hasInstitutionPerm(institutionId, 'can_manage_cnds') || hasInstitutionPerm(institutionId, 'can_upload'))
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'tipo_nome', 'orgao_emissor', 'numero_controle',
+            'data_emissao', 'data_vencimento', 'dias_para_alerta', 'is_current', 'versao',
+            'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'tipo_nome', 'orgao_emissor', 'numero_controle',
+            'data_emissao', 'data_vencimento', 'dias_para_alerta', 'observacoes',
+            'is_current', 'versao', 'parent_cnd_id', 'renewed_at',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidInstitutionCnd(incoming(), cndId, institutionId)
+          && incoming().uploaded_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(cndId)
+          && isValidInstitutionCnd(incoming(), cndId, institutionId)
+          && (hasInstitutionPerm(institutionId, 'can_manage_cnds') || hasInstitutionPerm(institutionId, 'can_upload'))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tipo_nome', 'orgao_emissor', 'numero_controle', 'data_emissao', 'data_vencimento',
+            'dias_para_alerta', 'observacoes', 'is_current', 'renewed_at',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().created_at == existing().created_at
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(cndId) && hasInstitutionPerm(institutionId, 'can_delete');
+
+        match /arquivo_partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(cndId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
+          allow list: if isValidId(institutionId) && isValidId(cndId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(cndId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_cnds'))
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(cndId) && isValidId(parteId)
+            && (hasInstitutionPerm(institutionId, 'can_delete') || hasInstitutionPerm(institutionId, 'can_upload'));
+        }
+      }
+
+      // 9.3 Municípios
+      match /municipalities/{municipalityId} {
+        allow get: if isValidId(institutionId) && isValidId(municipalityId) && hasInstitutionAccess(institutionId);
+        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow create: if isValidId(institutionId) && isValidId(municipalityId)
+          && hasInstitutionPerm(institutionId, 'can_manage_municipalities')
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'nome', 'uf', 'esfera_orgao', 'status',
+            'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'nome', 'uf', 'esfera_orgao', 'status',
+            'data_protocolo', 'data_qualificacao', 'numero_processo', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidMunicipality(incoming(), municipalityId, institutionId)
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(municipalityId)
+          && isValidMunicipality(incoming(), municipalityId, institutionId)
+          && hasInstitutionPerm(institutionId, 'can_manage_municipalities')
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nome', 'uf', 'esfera_orgao', 'status',
+            'data_protocolo', 'data_qualificacao', 'numero_processo', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().created_at == existing().created_at
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(municipalityId) && hasInstitutionPerm(institutionId, 'can_delete');
+
+        match /arquivo_partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(municipalityId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
+          allow list: if isValidId(institutionId) && isValidId(municipalityId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(municipalityId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_municipalities'))
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(municipalityId) && isValidId(parteId)
+            && (hasInstitutionPerm(institutionId, 'can_delete') || hasInstitutionPerm(institutionId, 'can_upload'));
+        }
+      }
+
+      // 9.4 Contratos por Município
+      match /contracts/{contractId} {
+        allow get: if isValidId(institutionId) && isValidId(contractId) && hasInstitutionAccess(institutionId);
+        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow create: if isValidId(institutionId) && isValidId(contractId)
+          && hasInstitutionPerm(institutionId, 'can_manage_contracts')
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'municipality_id', 'municipality_nome',
+            'numero_contrato', 'objeto', 'data_inicio', 'data_fim', 'dias_para_alerta',
+            'status_manual', 'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'municipality_id', 'municipality_nome',
+            'numero_contrato', 'objeto', 'data_inicio', 'data_fim', 'dias_para_alerta',
+            'valor_global', 'valor_mensal', 'status_manual', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidInstitutionContract(incoming(), contractId, institutionId)
+          && incoming().uploaded_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(contractId)
+          && isValidInstitutionContract(incoming(), contractId, institutionId)
+          && hasInstitutionPerm(institutionId, 'can_manage_contracts')
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'municipality_id', 'municipality_nome', 'numero_contrato', 'objeto',
+            'data_inicio', 'data_fim', 'dias_para_alerta', 'valor_global', 'valor_mensal',
+            'status_manual', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().created_at == existing().created_at
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(contractId) && hasInstitutionPerm(institutionId, 'can_delete');
+
+        match /arquivo_partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(contractId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
+          allow list: if isValidId(institutionId) && isValidId(contractId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(contractId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_contracts'))
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(contractId) && isValidId(parteId)
+            && (hasInstitutionPerm(institutionId, 'can_delete') || hasInstitutionPerm(institutionId, 'can_upload'));
+        }
+      }
+
+      // 9.5 Ofícios por Município / Contrato
+      match /official_letters/{letterId} {
+        allow get: if isValidId(institutionId) && isValidId(letterId) && hasInstitutionAccess(institutionId);
+        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow create: if isValidId(institutionId) && isValidId(letterId)
+          && hasInstitutionPerm(institutionId, 'can_manage_letters')
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'municipality_id', 'municipality_nome',
+            'numero_ano', 'data_emissao', 'assunto', 'destinatario', 'status',
+            'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'municipality_id', 'municipality_nome',
+            'contract_id', 'contract_numero', 'numero_ano', 'data_emissao', 'assunto',
+            'destinatario', 'status', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'proof_file_name', 'proof_file_type', 'proof_file_size', 'proof_storage_path', 'proof_storage_mode', 'proof_file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidOfficialLetter(incoming(), letterId, institutionId)
+          && incoming().uploaded_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(letterId)
+          && isValidOfficialLetter(incoming(), letterId, institutionId)
+          && hasInstitutionPerm(institutionId, 'can_manage_letters')
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'municipality_id', 'municipality_nome', 'contract_id', 'contract_numero',
+            'numero_ano', 'data_emissao', 'assunto', 'destinatario', 'status', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'proof_file_name', 'proof_file_type', 'proof_file_size', 'proof_storage_path', 'proof_storage_mode', 'proof_file_parts',
+            'uploaded_by_uid', 'uploaded_by_nome', 'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().created_at == existing().created_at
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(letterId) && hasInstitutionPerm(institutionId, 'can_delete');
+
+        match /arquivo_partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
+          allow list: if isValidId(institutionId) && isValidId(letterId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_letters'))
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId)
+            && (hasInstitutionPerm(institutionId, 'can_delete') || hasInstitutionPerm(institutionId, 'can_upload'));
+        }
+
+        match /proof_partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
+          allow list: if isValidId(institutionId) && isValidId(letterId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_letters'))
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId)
+            && (hasInstitutionPerm(institutionId, 'can_delete') || hasInstitutionPerm(institutionId, 'can_upload'));
+        }
+      }
     }
   }
 }

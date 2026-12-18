@@ -24,8 +24,11 @@ import {
   formatTimestampUtc,
 } from '../services/auditLogs';
 import {
+  EMPTY_INSTITUTION_PERMISSIONS,
   EMPTY_UNIT_FLAGS,
+  FULL_INSTITUTION_PERMISSIONS,
   FULL_OPERATIONAL_FLAGS,
+  READ_ONLY_INSTITUTION_PERMISSIONS,
   READ_ONLY_UNIT_FLAGS,
   ROLE_LABELS,
   UpsertPortalAccessInput,
@@ -33,14 +36,19 @@ import {
   deletePortalInvite,
   isAccessExpired,
   listAllPortalUsersAndInvites,
+  normalizeAllowedInstitutions,
   normalizeFlags,
+  normalizeInstitutionPermissions,
   updatePortalInvite,
   updatePortalUserByMaster,
 } from '../services/rbac';
+import { listAuthorizedInstitutions } from '../services/institutions';
 import {
   AuditEventType,
   AuditLogEntry,
   DashboardUnitDatabase,
+  Institution,
+  InstitutionPermissions,
   PortalInvite,
   PortalRole,
   PortalUser,
@@ -64,6 +72,19 @@ const PERM_COLUMNS: { key: keyof UnitPermissionFlags; label: string }[] = [
   { key: 'can_download', label: 'Download' },
   { key: 'can_upload', label: 'Upload' },
   { key: 'can_delete', label: 'Excluir' },
+];
+
+const INST_PERM_LABELS: { key: keyof InstitutionPermissions; label: string }[] = [
+  { key: 'can_view', label: 'Visualizar módulo' },
+  { key: 'can_manage_institutions', label: 'Cadastrar / editar instituições' },
+  { key: 'can_manage_documents', label: 'Gerenciar documentos' },
+  { key: 'can_manage_cnds', label: 'Gerenciar e renovar CNDs' },
+  { key: 'can_manage_municipalities', label: 'Gerenciar municípios' },
+  { key: 'can_manage_contracts', label: 'Gerenciar contratos' },
+  { key: 'can_manage_letters', label: 'Gerenciar ofícios' },
+  { key: 'can_upload', label: 'Upload de arquivos' },
+  { key: 'can_download', label: 'Download de arquivos' },
+  { key: 'can_delete', label: 'Excluir registros' },
 ];
 
 function isoToLocalDatetimeInput(iso: string | null): string {
@@ -123,6 +144,11 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
     const firstId = units[0]?.id || 'upa-jetel-mendes';
     return { [firstId]: { ...READ_ONLY_UNIT_FLAGS } };
   });
+  const [institutionsList, setInstitutionsList] = useState<Institution[]>([]);
+  const [allowedInstitutions, setAllowedInstitutions] = useState<string[]>([]);
+  const [instPerms, setInstPerms] = useState<InstitutionPermissions>({
+    ...EMPTY_INSTITUTION_PERMISSIONS,
+  });
   const [formError, setFormError] = useState<string | null>(null);
 
   // Audit logs state (master_admin only)
@@ -165,8 +191,11 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
     void loadUsersAndInvites();
     if (isMaster) {
       void loadLogs();
+      void listAuthorizedInstitutions(currentUser)
+        .then(setInstitutionsList)
+        .catch(() => setInstitutionsList([]));
     }
-  }, [isMaster, loadLogs, loadUsersAndInvites]);
+  }, [currentUser, isMaster, loadLogs, loadUsersAndInvites]);
 
   const unitScopeOptions = useMemo(() => {
     const allUnits = units.map((u) => ({
@@ -232,6 +261,8 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
     );
     setMustChangePassword(false);
     setUnitPerms({ [defaultKey]: { ...READ_ONLY_UNIT_FLAGS } });
+    setAllowedInstitutions([]);
+    setInstPerms({ ...EMPTY_INSTITUTION_PERMISSIONS });
     setFormError(null);
   };
 
@@ -351,6 +382,18 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
       status: isMaster ? status : 'ativo',
       can_register_users: isMaster ? canRegisterUsers : false,
       unit_permissions: cleanPerms,
+      allowed_institutions:
+        isMaster && role === 'master_admin'
+          ? ['*']
+          : isMaster
+          ? normalizeAllowedInstitutions(allowedInstitutions)
+          : [],
+      institution_permissions:
+        isMaster && role === 'master_admin'
+          ? { ...FULL_INSTITUTION_PERMISSIONS }
+          : isMaster
+          ? normalizeInstitutionPermissions(instPerms)
+          : { ...EMPTY_INSTITUTION_PERMISSIONS },
       access_expires_at: isoExpiry,
       must_change_password: mustChangePassword,
     };
@@ -406,6 +449,10 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
         status: nextStatus,
         can_register_users: target.can_register_users,
         unit_permissions: target.unit_permissions,
+        allowed_institutions: target.allowed_institutions || [],
+        institution_permissions: target.institution_permissions || {
+          ...EMPTY_INSTITUTION_PERMISSIONS,
+        },
         access_expires_at: target.access_expires_at,
         must_change_password: target.must_change_password,
       });
@@ -442,9 +489,11 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
         }
       }
       if (filterUnit.trim()) {
+        const uq = filterUnit.trim().toLowerCase();
         if (
-          !l.target_project_or_unit.toLowerCase().includes(filterUnit.trim().toLowerCase()) &&
-          !l.setor_unidade.toLowerCase().includes(filterUnit.trim().toLowerCase())
+          !l.target_project_or_unit.toLowerCase().includes(uq) &&
+          !l.setor_unidade.toLowerCase().includes(uq) &&
+          !(l.institution_id || '').toLowerCase().includes(uq)
         ) {
           return false;
         }
@@ -804,6 +853,112 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
                     </tbody>
                   </table>
                 </div>
+
+                {isMaster && (
+                  <div className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-semibold text-slate-800">
+                          Acesso ao Módulo Instituições (Isolamento Total)
+                        </h4>
+                        <p className="text-[11px] text-slate-500">
+                          Vincule explicitamente quais instituições este usuário pode acessar e suas ações permitidas.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInstPerms({ ...READ_ONLY_INSTITUTION_PERMISSIONS });
+                            if (allowedInstitutions.length === 0 && institutionsList[0]) {
+                              setAllowedInstitutions([institutionsList[0].id]);
+                            }
+                          }}
+                          className="h-7 rounded border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          Somente Leitura
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInstPerms({ ...FULL_INSTITUTION_PERMISSIONS })}
+                          className="h-7 rounded border border-[#00609e]/30 bg-white px-2 text-[11px] font-semibold text-[#00609e] hover:bg-slate-100 cursor-pointer"
+                        >
+                          Todas as Permissões
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={allowedInstitutions.includes('*')}
+                          onChange={(e) =>
+                            setAllowedInstitutions(e.target.checked ? ['*'] : [])
+                          }
+                          className="rounded border-slate-300"
+                        />
+                        <span className="font-semibold text-slate-800">Todas (*)</span>
+                      </label>
+                      {institutionsList.map((inst) => (
+                        <label
+                          key={inst.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={allowedInstitutions.includes('*')}
+                            checked={
+                              allowedInstitutions.includes('*') ||
+                              allowedInstitutions.includes(inst.id)
+                            }
+                            onChange={(e) =>
+                              setAllowedInstitutions((prev) =>
+                                e.target.checked
+                                  ? [...prev.filter((id) => id !== '*'), inst.id]
+                                  : prev.filter((id) => id !== inst.id)
+                              )
+                            }
+                            className="rounded border-slate-300"
+                          />
+                          <span className="text-slate-700">{inst.nome_fantasia}</span>
+                        </label>
+                      ))}
+                      {institutionsList.length === 0 && (
+                        <span className="text-[11px] text-slate-500">
+                          Nenhuma instituição cadastrada ainda (você pode usar &quot;Todas (*)&quot; ou vincular após cadastrar).
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2 lg:grid-cols-5">
+                      {INST_PERM_LABELS.map((item) => (
+                        <label
+                          key={item.key}
+                          className="inline-flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={instPerms[item.key]}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setInstPerms((prev) => {
+                                const next = { ...prev, [item.key]: checked };
+                                if (checked && item.key !== 'can_view') next.can_view = true;
+                                if (!checked && item.key === 'can_view') {
+                                  return { ...EMPTY_INSTITUTION_PERMISSIONS };
+                                }
+                                return next;
+                              });
+                            }}
+                            className="rounded border-slate-300"
+                          />
+                          <span>{item.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -963,6 +1118,10 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
                                 setExpiresAtInput(isoToLocalDatetimeInput(u.access_expires_at));
                                 setMustChangePassword(u.must_change_password);
                                 setUnitPerms(u.unit_permissions);
+                                setAllowedInstitutions(u.allowed_institutions || []);
+                                setInstPerms(
+                                  normalizeInstitutionPermissions(u.institution_permissions)
+                                );
                                 setFormError(null);
                               }}
                               className="text-slate-500 hover:text-teal-700 cursor-pointer"
@@ -1073,6 +1232,10 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
                                 setExpiresAtInput(isoToLocalDatetimeInput(inv.access_expires_at));
                                 setMustChangePassword(inv.must_change_password);
                                 setUnitPerms(inv.unit_permissions);
+                                setAllowedInstitutions(inv.allowed_institutions || []);
+                                setInstPerms(
+                                  normalizeInstitutionPermissions(inv.institution_permissions)
+                                );
                               }}
                               className="text-slate-500 hover:text-teal-700 cursor-pointer"
                               title="Editar pré-cadastro"
@@ -1267,6 +1430,11 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
                         <p className="font-mono text-[11px] text-slate-500">
                           {l.target_entity} · {l.target_id}
                         </p>
+                        {l.institution_id && (
+                          <p className="font-mono text-[10px] text-[#00609e]">
+                            Instituição: {l.institution_id}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-2.5">
                         <p className="text-slate-800">{l.action_summary}</p>

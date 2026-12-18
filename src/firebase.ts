@@ -16,6 +16,7 @@ import {
   getDocFromServer,
   getFirestore,
 } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
@@ -23,12 +24,14 @@ const app = initializeApp(firebaseConfig);
 // CRITICAL: Passar explicitamente firestoreDatabaseId para conectar à instância provisionada
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'jeanp.oliver@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
+export const FIREBASE_STORAGE_BUCKET = firebaseConfig.storageBucket || '';
 
 export enum OperationType {
   CREATE = 'create',
