@@ -46,15 +46,15 @@ export const LgpdPage: React.FC<LgpdPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="bg-hemera-portal min-h-screen px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#0F4C5C] text-white">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#00609e] text-white">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0F4C5C]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#00609e]">
                 Hemera Gestão · Governança e Compliance
               </p>
               <h1 className="font-display text-xl font-bold text-slate-900 sm:text-2xl">
@@ -76,11 +76,11 @@ export const LgpdPage: React.FC<LgpdPageProps> = ({
         </div>
 
         {mustAccept && (
-          <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs text-teal-950">
-            <p className="font-semibold">
+          <div className="rounded-xl border border-[#48a6f7]/40 bg-sky-50/80 p-4 text-xs text-slate-900">
+            <p className="font-semibold text-[#00609e]">
               Ciência Obrigatória de Primeiro Acesso ({userName || 'Usuário'})
             </p>
-            <p className="mt-1 leading-relaxed text-teal-900">
+            <p className="mt-1 leading-relaxed text-slate-700">
               Para liberar o acesso às unidades, indicadores e contratos do portal, leia os termos abaixo e registre sua ciência eletrônica (versão {LGPD_CURRENT_VERSION}).
             </p>
           </div>
@@ -164,12 +164,12 @@ export const LgpdPage: React.FC<LgpdPageProps> = ({
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
               <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
-                <Mail className="h-3.5 w-3.5 text-[#0F4C5C]" />
+                <Mail className="h-3.5 w-3.5 text-[#00609e]" />
                 privacidade@hemeragestao.com.br
               </span>
               <span aria-hidden="true" className="text-slate-300">|</span>
               <span className="inline-flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-[#0F4C5C]" />
+                <Lock className="h-3.5 w-3.5 text-[#00609e]" />
                 Canal exclusivo de Encarregado (DPO) · Hemera Gestão
               </span>
             </div>
@@ -182,7 +182,7 @@ export const LgpdPage: React.FC<LgpdPageProps> = ({
                   type="checkbox"
                   checked={checked}
                   onChange={(e) => setChecked(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0F4C5C] focus:ring-[#0F4C5C]"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#00609e] focus:ring-[#00609e]"
                 />
                 <span className="text-xs leading-relaxed text-slate-800">
                   Declaro que li e compreendi a <strong>Política de Privacidade, Regras de LGPD e Termo de Uso</strong> do Portal Hemera Gestão (Versão {LGPD_CURRENT_VERSION}), estando ciente do registro imutável de auditoria das minhas ações de acesso, consulta, inclusão, alteração, exclusão, upload e download.
@@ -200,7 +200,7 @@ export const LgpdPage: React.FC<LgpdPageProps> = ({
                   type="button"
                   disabled={!checked || submitting}
                   onClick={() => void handleConfirm()}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#0F4C5C] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#00609e] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] disabled:opacity-50 cursor-pointer"
                 >
                   <FileCheck2 className="h-4 w-4" />
                   {submitting ? 'Registrando aceite...' : 'Confirmar Ciência e Acessar o Portal'}

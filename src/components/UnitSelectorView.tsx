@@ -43,10 +43,10 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-[1160px] space-y-6 py-4">
-      <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+      <div className="rounded-xl border border-[#00609e]/15 bg-white p-6 shadow-xs sm:p-8">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F4C5C]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#00609e]">
               Hemera Gestão · Prestação de Contas em Saúde
             </p>
             <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
@@ -71,7 +71,7 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenNewUnitAdmin}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Nova Unidade (Admin)
@@ -101,7 +101,7 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar unidade ou município..."
-                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-900 outline-none transition-colors focus:border-teal-600 focus:bg-white"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-900 outline-none transition-colors focus:border-[#00609e] focus:bg-white"
               />
             </div>
           )}
@@ -131,11 +131,11 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
             return (
               <div
                 key={unit.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 transition-colors hover:border-teal-600/50"
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 transition-colors hover:border-[#48a6f7]/70"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#0F4C5C]/10 text-[#0F4C5C]">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#00609e]/10 text-[#00609e]">
                       <Building2 className="h-5 w-5" />
                     </div>
                     <span className="text-xs font-medium text-slate-500">
@@ -177,7 +177,7 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectUnit(unit.id)}
-                  className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] cursor-pointer"
+                  className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] cursor-pointer"
                 >
                   Abrir Painel da Unidade
                   <ArrowRight className="h-3.5 w-3.5" />

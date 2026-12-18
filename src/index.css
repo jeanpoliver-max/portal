@@ -4,6 +4,27 @@
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-hemera-blue: #00609e;
+  --color-hemera-light: #48a6f7;
+  --color-hemera-dark: #003b66;
+}
+
+@layer utilities {
+  .bg-hemera-login {
+    background-color: #031525;
+    background-image:
+      radial-gradient(circle at 18% 16%, rgba(72, 166, 247, 0.24) 0%, transparent 44%),
+      radial-gradient(circle at 84% 82%, rgba(0, 96, 158, 0.45) 0%, transparent 52%),
+      linear-gradient(145deg, #031322 0%, #00355d 52%, #00609e 100%);
+  }
+
+  .bg-hemera-portal {
+    background-color: #eef5fb;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(72, 166, 247, 0.14) 0%, transparent 42%),
+      radial-gradient(circle at 100% 0%, rgba(0, 96, 158, 0.12) 0%, transparent 38%),
+      linear-gradient(180deg, #e8f2fa 0%, #f3f7fc 36%, #f8fafc 100%);
+  }
 }
 
 @layer base {

@@ -144,15 +144,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const activeError = localError || blockedMessage;
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-slate-50 px-4 py-8 sm:px-6">
+    <div className="bg-hemera-login flex min-h-screen flex-col justify-between px-4 py-8 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
-        <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+        <div className="rounded-xl border border-[#48a6f7]/25 bg-white p-6 shadow-2xl shadow-slate-950/40 sm:p-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#0F4C5C] text-white">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#00609e] text-white shadow-sm shadow-[#00609e]/30">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0F4C5C]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#00609e]">
                 Hemera Gestão em Saúde
               </p>
               <h1 className="font-display text-lg font-bold text-slate-900">
@@ -178,7 +178,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   minLength={8}
                   value={newPass}
                   onChange={(e) => setNewPass(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900"
+                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 outline-none transition-colors focus:border-[#00609e] focus:ring-2 focus:ring-[#48a6f7]/25"
                 />
               </div>
               <div>
@@ -191,7 +191,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   minLength={8}
                   value={confirmPass}
                   onChange={(e) => setConfirmPass(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900"
+                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 outline-none transition-colors focus:border-[#00609e] focus:ring-2 focus:ring-[#48a6f7]/25"
                 />
               </div>
 
@@ -205,7 +205,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] disabled:opacity-60 cursor-pointer"
                 >
                   <KeyRound className="h-4 w-4" />
                   {loading ? 'Salvando nova senha...' : 'Atualizar Senha e Continuar'}
@@ -245,7 +245,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   type="button"
                   disabled={loading}
                   onClick={() => void onRefreshVerification()}
-                  className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] cursor-pointer"
+                  className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] cursor-pointer"
                 >
                   Já verifiquei meu e-mail — Entrar
                 </button>
@@ -309,7 +309,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   }}
                   className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                     authTab === 'google'
-                      ? 'bg-white text-slate-900 shadow-xs'
+                      ? 'bg-white text-[#00609e] shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -323,7 +323,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   }}
                   className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                     authTab === 'email'
-                      ? 'bg-white text-slate-900 shadow-xs'
+                      ? 'bg-white text-[#00609e] shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -337,7 +337,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     type="button"
                     disabled={loading}
                     onClick={() => void handleGoogleSignIn()}
-                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] disabled:opacity-60 cursor-pointer"
                   >
                     <Lock className="h-3.5 w-3.5" />
                     {loading ? 'Conectando...' : 'Entrar com Conta Google Autorizada'}
@@ -356,7 +356,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="usuario@hemeragestao.com.br"
-                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900"
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 outline-none transition-colors focus:border-[#00609e] focus:ring-2 focus:ring-[#48a6f7]/25"
                     />
                   </div>
                   <div>
@@ -370,13 +370,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900"
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 outline-none transition-colors focus:border-[#00609e] focus:ring-2 focus:ring-[#48a6f7]/25"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] disabled:opacity-60 cursor-pointer"
                   >
                     <Lock className="h-3.5 w-3.5" />
                     {loading ? 'Autenticando...' : 'Entrar no Portal'}
@@ -386,7 +386,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       type="button"
                       disabled={loading}
                       onClick={() => void handleForgotPassword()}
-                      className="text-[11px] font-medium text-[#0F4C5C] hover:underline cursor-pointer"
+                      className="text-[11px] font-medium text-[#00609e] hover:underline cursor-pointer"
                     >
                       Esqueci ou quero definir minha senha
                     </button>
@@ -398,7 +398,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <button
                   type="button"
                   onClick={onOpenLgpd}
-                  className="text-xs font-medium text-[#0F4C5C] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-[#00609e] hover:underline cursor-pointer"
                 >
                   Regras de LGPD, Privacidade e Termo de Uso
                 </button>
@@ -408,7 +408,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </div>
 
-      <footer className="mx-auto mt-6 w-full max-w-md text-center text-[11px] text-slate-500">
+      <footer className="mx-auto mt-6 w-full max-w-md text-center text-[11px] text-sky-100/80">
         Hemera Gestão em Saúde · Acesso protegido e auditado (LGPD Lei nº 13.709/2018)
       </footer>
     </div>
