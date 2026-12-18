@@ -1,11 +1,21 @@
 import React from 'react';
 import {
+  Activity,
+  BarChart3,
+  BarChartHorizontal,
+  Gauge,
+  PieChart as PieChartIcon,
+  Table2,
+  TrendingUp,
+} from 'lucide-react';
+import {
   Area,
   AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
   Line,
   LineChart,
@@ -34,6 +44,9 @@ interface DynamicChartProps {
   title: string;
   subtitle?: string;
   chartType: ChartType;
+  onChartTypeChange?: (next: ChartType) => void;
+  onSaveDefaultChartType?: () => void;
+  isModifiedFromDefault?: boolean;
   data: ChartDataPoint[];
   primaryLabel?: string;
   targetLabel?: string;
@@ -41,12 +54,26 @@ interface DynamicChartProps {
   height?: number;
 }
 
+const CHART_VIEW_OPTIONS: {
+  id: ChartType;
+  label: string;
+  Icon: React.FC<{ className?: string }>;
+}[] = [
+  { id: 'bar_vertical', label: 'Barras', Icon: BarChart3 },
+  { id: 'bar_horizontal', label: 'Horizontal', Icon: BarChartHorizontal },
+  { id: 'line_target', label: 'Linha', Icon: TrendingUp },
+  { id: 'area', label: 'Área', Icon: Activity },
+  { id: 'kpi_progress', label: 'Progresso', Icon: Gauge },
+  { id: 'pie_donut', label: 'Rosca', Icon: PieChartIcon },
+  { id: 'table', label: 'Tabela', Icon: Table2 },
+];
+
 function getSemanticBarColor(item: ChartDataPoint, index: number): string {
   if (item.color) return item.color;
   if (item.status === 'acima_da_meta') return '#0D9488';
   if (item.status === 'atencao') return '#D97706';
   if (item.status === 'critico') return '#DC2626';
-  const palette = ['#0F4C5C', '#0D9488', '#0284C7', '#D97706', '#64748B', '#DC2626'];
+  const palette = ['#00609e', '#0D9488', '#48a6f7', '#D97706', '#64748B', '#DC2626'];
   return palette[index % palette.length];
 }
 
@@ -128,11 +155,14 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
   title,
   subtitle,
   chartType,
+  onChartTypeChange,
+  onSaveDefaultChartType,
+  isModifiedFromDefault = false,
   data,
   primaryLabel = 'Realizado',
   targetLabel = 'Meta',
   unit = '',
-  height = 320,
+  height = 330,
 }) => {
   if (data.length === 0) {
     return (
@@ -161,35 +191,118 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
       )
     : undefined;
 
+  // Smart fallback: a single data point in a line or area chart renders as an isolated dot.
+  // Automatically present it as a crisp side-by-side comparison bar chart unless overridden.
+  const isSinglePoint = data.length === 1;
+  const autoConvertedFromLine =
+    isSinglePoint && (chartType === 'line_target' || chartType === 'area');
+  const effectiveChartType: ChartType = autoConvertedFromLine ? 'bar_vertical' : chartType;
+
+  const formatXAxisLabel = (val: string) => {
+    const limit = isSinglePoint ? 44 : data.length <= 4 ? 26 : data.length <= 8 ? 18 : 14;
+    return val.length > limit ? `${val.slice(0, limit - 1)}…` : val;
+  };
+
+  // For single-point bar chart with Meta, show a dedicated 2-bar comparison (Realizado vs Meta)
+  const singleBarData: ChartDataPoint[] | null =
+    isSinglePoint && hasMeta && effectiveChartType === 'bar_vertical'
+      ? [
+          {
+            name: primaryLabel,
+            realizado: data[0].realizado,
+            meta: data[0].meta,
+            unidade: data[0].unidade || unit,
+            status: data[0].status,
+            sazonalidade: data[0].sazonalidade,
+          },
+          {
+            name: targetLabel,
+            realizado: data[0].meta ?? 0,
+            unidade: data[0].unidade || unit,
+            color: '#94A3B8',
+          },
+        ]
+      : null;
+
   return (
     <div
       className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
       data-pdf-chart="true"
       data-chart-title={title}
     >
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <h3 className="font-display text-base font-semibold text-slate-900">{title}</h3>
           {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+          {autoConvertedFromLine && (
+            <p className="mt-1 text-[11px] font-medium text-[#00609e]">
+              Apenas 1 período no recorte selecionado — exibindo automaticamente em barras comparativas para melhor leitura.
+            </p>
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-teal-600" />
-            Na meta (&ge;100%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-amber-600" />
-            Atenção (80–99%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-red-600" />
-            Crítico (&lt;80%)
-          </span>
+
+        <div className="flex flex-col items-start gap-2 lg:items-end">
+          {onChartTypeChange && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="tablist"
+                aria-label="Selecionar tipo de gráfico"
+                className="flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+              >
+                {CHART_VIEW_OPTIONS.map((opt) => {
+                  const Icon = opt.Icon;
+                  const active = chartType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => onChartTypeChange(opt.id)}
+                      className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-[#00609e] text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="hidden sm:inline">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onSaveDefaultChartType && isModifiedFromDefault && (
+                <button
+                  type="button"
+                  onClick={onSaveDefaultChartType}
+                  className="inline-flex h-8 items-center rounded-lg border border-[#00609e]/30 bg-sky-50 px-2.5 text-[11px] font-semibold text-[#00609e] hover:bg-sky-100 whitespace-nowrap cursor-pointer"
+                >
+                  Salvar padrão
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-xs bg-teal-600" />
+              Na meta (&ge;100%)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-xs bg-amber-600" />
+              Atenção (80–99%)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-xs bg-red-600" />
+              Crítico (&lt;80%)
+            </span>
+          </div>
         </div>
       </div>
 
-      {chartType === 'kpi_progress' && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {effectiveChartType === 'kpi_progress' && (
+        <div className={`grid grid-cols-1 gap-4 ${data.length > 1 ? 'md:grid-cols-2' : ''}`}>
           {data.map((item, idx) => {
             const rawPct =
               item.meta && item.meta > 0
@@ -226,8 +339,8 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
                     {statusText}
                   </span>
                 </div>
-                <div className="mt-2.5 flex items-baseline justify-between gap-2 tabular-nums">
-                  <span className="font-mono text-xl font-semibold text-slate-900">
+                <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2 tabular-nums">
+                  <span className="font-mono text-2xl font-semibold text-slate-900">
                     {formatNumberBR(item.realizado, (item.unidade || unit) === '%' ? 1 : 0)}{' '}
                     <span className="text-xs font-normal text-slate-500">
                       {item.unidade || unit}
@@ -239,9 +352,9 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
                   <div
-                    className={`h-full rounded-full ${barColor}`}
+                    className={`h-full rounded-full transition-all ${barColor}`}
                     style={{ width: `${Math.min(100, Math.max(2, rawPct))}%` }}
                   />
                 </div>
@@ -251,7 +364,7 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
         </div>
       )}
 
-      {chartType === 'table' && (
+      {effectiveChartType === 'table' && (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
@@ -318,63 +431,92 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
         </div>
       )}
 
-      {chartType === 'bar_vertical' && (
-        <div style={{ width: '100%', height }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 10, right: 16, left: 4, bottom: 16 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-              <XAxis
-                dataKey="name"
-                tick={{ fill: '#475569', fontSize: 11 }}
-                tickLine={false}
-                axisLine={{ stroke: '#CBD5E1' }}
-                interval={0}
-                tickFormatter={(val: string) =>
-                  val.length > 18 ? `${val.slice(0, 16)}…` : val
-                }
-              />
-              <YAxis
-                tick={{ fill: '#475569', fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(val: number) => formatNumberBR(val)}
-              />
-              <Tooltip
-                content={
-                  <CustomTooltip
-                    primaryLabel={primaryLabel}
-                    targetLabel={targetLabel}
-                    unit={unit}
-                  />
-                }
-              />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="realizado" name={primaryLabel} radius={[4, 4, 0, 0]} maxBarSize={46}>
-                {data.map((entry, idx) => (
-                  <Cell key={`cell-${idx}`} fill={getSemanticBarColor(entry, idx)} />
-                ))}
-              </Bar>
-              {hasMeta && (
-                <Bar
-                  dataKey="meta"
-                  name={targetLabel}
-                  fill="#94A3B8"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={28}
+      {effectiveChartType === 'bar_vertical' && (
+        <div className="space-y-2">
+          {singleBarData && (
+            <p className="text-center text-xs font-medium text-slate-700">
+              {data[0].name}
+              {data[0].meta && data[0].meta > 0
+                ? ` · Atingimento: ${((data[0].realizado / data[0].meta) * 100).toFixed(1)}% (${formatDiffBR(
+                    data[0].realizado - data[0].meta
+                  )})`
+                : ''}
+            </p>
+          )}
+          <div style={{ width: '100%', height }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={singleBarData || data}
+                margin={{ top: 24, right: 20, left: 8, bottom: 16 }}
+                barCategoryGap={singleBarData ? '32%' : '20%'}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fill: '#334155', fontSize: 11.5 }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#CBD5E1' }}
+                  interval={0}
+                  tickFormatter={formatXAxisLabel}
                 />
-              )}
-            </BarChart>
-          </ResponsiveContainer>
+                <YAxis
+                  tick={{ fill: '#475569', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(val: number) => formatNumberBR(val)}
+                />
+                <Tooltip
+                  content={
+                    <CustomTooltip
+                      primaryLabel={primaryLabel}
+                      targetLabel={targetLabel}
+                      unit={unit}
+                    />
+                  }
+                />
+                {!singleBarData && <Legend wrapperStyle={{ fontSize: 12 }} />}
+                <Bar
+                  dataKey="realizado"
+                  name={primaryLabel}
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={singleBarData ? 92 : 48}
+                >
+                  {(singleBarData || data).map((entry, idx) => (
+                    <Cell key={`cell-${idx}`} fill={getSemanticBarColor(entry, idx)} />
+                  ))}
+                  {data.length <= 10 && (
+                    <LabelList
+                      dataKey="realizado"
+                      position="top"
+                      formatter={(val: unknown) =>
+                        formatNumberBR(Number(val) || 0, unit === '%' ? 1 : 0)
+                      }
+                      style={{ fill: '#0F172A', fontSize: 11, fontWeight: 600 }}
+                    />
+                  )}
+                </Bar>
+                {!singleBarData && hasMeta && (
+                  <Bar
+                    dataKey="meta"
+                    name={targetLabel}
+                    fill="#94A3B8"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={32}
+                  />
+                )}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       )}
 
-      {chartType === 'bar_horizontal' && (
-        <div style={{ width: '100%', height: Math.max(height, data.length * 46 + 40) }}>
+      {effectiveChartType === 'bar_horizontal' && (
+        <div style={{ width: '100%', height: Math.max(height, data.length * 52 + 60) }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data}
               layout="vertical"
-              margin={{ top: 8, right: 24, left: 16, bottom: 8 }}
+              margin={{ top: 12, right: 48, left: 16, bottom: 12 }}
             >
               <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
               <XAxis
@@ -387,12 +529,12 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
               <YAxis
                 type="category"
                 dataKey="name"
-                width={175}
-                tick={{ fill: '#334155', fontSize: 11 }}
+                width={185}
+                tick={{ fill: '#334155', fontSize: 11.5 }}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={(val: string) =>
-                  val.length > 26 ? `${val.slice(0, 24)}…` : val
+                  val.length > 28 ? `${val.slice(0, 26)}…` : val
                 }
               />
               <Tooltip
@@ -405,18 +547,28 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
                 }
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="realizado" name={primaryLabel} radius={[0, 4, 4, 0]} barSize={20}>
+              <Bar dataKey="realizado" name={primaryLabel} radius={[0, 5, 5, 0]} barSize={22}>
                 {data.map((entry, idx) => (
                   <Cell key={`hcell-${idx}`} fill={getSemanticBarColor(entry, idx)} />
                 ))}
+                {data.length <= 12 && (
+                  <LabelList
+                    dataKey="realizado"
+                    position="right"
+                    formatter={(val: unknown) =>
+                      formatNumberBR(Number(val) || 0, unit === '%' ? 1 : 0)
+                    }
+                    style={{ fill: '#0F172A', fontSize: 11, fontWeight: 600 }}
+                  />
+                )}
               </Bar>
               {hasMeta && (
                 <Bar
                   dataKey="meta"
                   name={targetLabel}
                   fill="#CBD5E1"
-                  radius={[0, 4, 4, 0]}
-                  barSize={12}
+                  radius={[0, 5, 5, 0]}
+                  barSize={14}
                 />
               )}
             </BarChart>
@@ -424,19 +576,17 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
         </div>
       )}
 
-      {chartType === 'line_target' && (
+      {effectiveChartType === 'line_target' && (
         <div style={{ width: '100%', height }}>
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 12, right: 16, left: 4, bottom: 16 }}>
+            <LineChart data={data} margin={{ top: 22, right: 24, left: 8, bottom: 16 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
               <XAxis
                 dataKey="name"
                 tick={{ fill: '#475569', fontSize: 11 }}
                 tickLine={false}
                 axisLine={{ stroke: '#CBD5E1' }}
-                tickFormatter={(val: string) =>
-                  val.length > 16 ? `${val.slice(0, 14)}…` : val
-                }
+                tickFormatter={formatXAxisLabel}
               />
               <YAxis
                 tick={{ fill: '#475569', fontSize: 11 }}
@@ -458,11 +608,23 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
                 type="monotone"
                 dataKey="realizado"
                 name={primaryLabel}
-                stroke="#0F4C5C"
+                stroke="#00609e"
                 strokeWidth={2.5}
-                dot={{ r: 4, fill: '#0D9488', strokeWidth: 2, stroke: '#FFFFFF' }}
-                activeDot={{ r: 6 }}
-              />
+                dot={{ r: 5, fill: '#00609e', strokeWidth: 2, stroke: '#FFFFFF' }}
+                activeDot={{ r: 7 }}
+              >
+                {data.length <= 12 && (
+                  <LabelList
+                    dataKey="realizado"
+                    position="top"
+                    offset={10}
+                    formatter={(val: unknown) =>
+                      formatNumberBR(Number(val) || 0, unit === '%' ? 1 : 0)
+                    }
+                    style={{ fill: '#0F172A', fontSize: 11, fontWeight: 600 }}
+                  />
+                )}
+              </Line>
               {hasMeta && (
                 <Line
                   type="monotone"
@@ -471,7 +633,7 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
                   stroke="#D97706"
                   strokeWidth={2}
                   strokeDasharray="6 4"
-                  dot={false}
+                  dot={{ r: 3, fill: '#D97706', strokeWidth: 0 }}
                 />
               )}
               {!hasMeta && avgMeta !== undefined && (
@@ -487,14 +649,14 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
         </div>
       )}
 
-      {chartType === 'area' && (
+      {effectiveChartType === 'area' && (
         <div style={{ width: '100%', height }}>
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data} margin={{ top: 12, right: 16, left: 4, bottom: 16 }}>
+            <AreaChart data={data} margin={{ top: 22, right: 24, left: 8, bottom: 16 }}>
               <defs>
-                <linearGradient id="tealAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#0D9488" stopOpacity={0.28} />
-                  <stop offset="95%" stopColor="#0D9488" stopOpacity={0.02} />
+                <linearGradient id="hemeraAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#00609e" stopOpacity={0.28} />
+                  <stop offset="95%" stopColor="#48a6f7" stopOpacity={0.04} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
@@ -503,9 +665,7 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
                 tick={{ fill: '#475569', fontSize: 11 }}
                 tickLine={false}
                 axisLine={{ stroke: '#CBD5E1' }}
-                tickFormatter={(val: string) =>
-                  val.length > 16 ? `${val.slice(0, 14)}…` : val
-                }
+                tickFormatter={formatXAxisLabel}
               />
               <YAxis
                 tick={{ fill: '#475569', fontSize: 11 }}
@@ -527,11 +687,24 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
                 type="monotone"
                 dataKey="realizado"
                 name={primaryLabel}
-                stroke="#0D9488"
+                stroke="#00609e"
                 strokeWidth={2.5}
                 fillOpacity={1}
-                fill="url(#tealAreaGrad)"
-              />
+                fill="url(#hemeraAreaGrad)"
+                dot={{ r: 4, fill: '#00609e', strokeWidth: 2, stroke: '#FFFFFF' }}
+              >
+                {data.length <= 12 && (
+                  <LabelList
+                    dataKey="realizado"
+                    position="top"
+                    offset={10}
+                    formatter={(val: unknown) =>
+                      formatNumberBR(Number(val) || 0, unit === '%' ? 1 : 0)
+                    }
+                    style={{ fill: '#0F172A', fontSize: 11, fontWeight: 600 }}
+                  />
+                )}
+              </Area>
               {hasMeta && (
                 <Line
                   type="monotone"
@@ -548,21 +721,53 @@ export const DynamicChart: React.FC<DynamicChartProps> = ({
         </div>
       )}
 
-      {chartType === 'pie_donut' && (
+      {effectiveChartType === 'pie_donut' && (
         <div style={{ width: '100%', height }}>
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={data}
+                data={
+                  isSinglePoint && hasMeta && (data[0].meta ?? 0) > data[0].realizado
+                    ? [
+                        {
+                          name: `${primaryLabel} (${data[0].name})`,
+                          realizado: data[0].realizado,
+                          meta: data[0].meta,
+                          unidade: data[0].unidade || unit,
+                          status: data[0].status,
+                        },
+                        {
+                          name: 'Restante para a Meta',
+                          realizado: Number(((data[0].meta ?? 0) - data[0].realizado).toFixed(2)),
+                          unidade: data[0].unidade || unit,
+                          color: '#E2E8F0',
+                        },
+                      ]
+                    : data
+                }
                 dataKey="realizado"
                 nameKey="name"
                 cx="50%"
                 cy="50%"
-                innerRadius={58}
-                outerRadius={96}
+                innerRadius={64}
+                outerRadius={104}
                 paddingAngle={2}
               >
-                {data.map((entry, idx) => (
+                {(isSinglePoint && hasMeta && (data[0].meta ?? 0) > data[0].realizado
+                  ? [
+                      {
+                        name: `${primaryLabel} (${data[0].name})`,
+                        realizado: data[0].realizado,
+                        status: data[0].status,
+                      },
+                      {
+                        name: 'Restante para a Meta',
+                        realizado: (data[0].meta ?? 0) - data[0].realizado,
+                        color: '#E2E8F0',
+                      },
+                    ]
+                  : data
+                ).map((entry, idx) => (
                   <Cell key={`pcell-${idx}`} fill={getSemanticBarColor(entry, idx)} />
                 ))}
               </Pie>

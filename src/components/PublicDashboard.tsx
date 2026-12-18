@@ -12,6 +12,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  ChartType,
   ContratoUnidade,
   DashboardDatabase,
   FilterState,
@@ -120,6 +121,10 @@ interface PublicDashboardProps {
   onRegisterPdfBuilder: (builder: () => PdfReportPayload) => void;
   canDownload?: boolean;
   onAuditDownload?: (targetEntity: string, targetId: string, summary: string) => void;
+  onSaveChartPreference?: (
+    topic: Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos'>,
+    chartType: ChartType
+  ) => void;
 }
 
 function StatusText({ status }: { status: 'acima_da_meta' | 'atencao' | 'critico' }) {
@@ -174,6 +179,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   onRegisterPdfBuilder,
   canDownload = true,
   onAuditDownload,
+  onSaveChartPreference,
 }) => {
   const chartSectionRef = useRef<HTMLDivElement | null>(null);
   const topicMeta = PUBLIC_TOPICS.find((t) => t.id === activeTopic) ?? PUBLIC_TOPICS[0];
@@ -184,6 +190,9 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   const [downloadingContractId, setDownloadingContractId] = useState<string | null>(null);
   const [contractFeedback, setContractFeedback] = useState<string | null>(null);
   const [isExportingContractsPdf, setIsExportingContractsPdf] = useState(false);
+  const [chartOverrides, setChartOverrides] = useState<
+    Partial<Record<Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos'>, ChartType>>
+  >({});
 
   const unitId = db.id || DEFAULT_UNIT_ID;
 
@@ -1122,10 +1131,18 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
     managementAnalysisText,
   ]);
 
-  const activeChartType =
+  const chartTopicKey =
     activeTopic !== 'alertas_encaminhamentos' && activeTopic !== 'contratos'
-      ? db.chart_preferences[activeTopic]
-      : 'table';
+      ? activeTopic
+      : null;
+
+  const defaultChartType: ChartType = chartTopicKey
+    ? db.chart_preferences[chartTopicKey]
+    : 'table';
+
+  const activeChartType: ChartType = chartTopicKey
+    ? chartOverrides[chartTopicKey] ?? defaultChartType
+    : 'table';
 
   const displayedContratos = useMemo(() => {
     const isHist = (c: ContratoUnidade) =>
@@ -1241,12 +1258,28 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       </div>
 
       {/* Primary Visualization */}
-      {activeTopic !== 'alertas_encaminhamentos' && activeTopic !== 'contratos' && (
+      {chartTopicKey && (
         <div ref={chartSectionRef} className="space-y-6">
           <DynamicChart
             title={viewModel.chartTitle}
             subtitle={viewModel.chartSubtitle}
             chartType={activeChartType}
+            onChartTypeChange={(next) =>
+              setChartOverrides((prev) => ({ ...prev, [chartTopicKey]: next }))
+            }
+            isModifiedFromDefault={activeChartType !== defaultChartType}
+            onSaveDefaultChartType={
+              onSaveChartPreference
+                ? () => {
+                    onSaveChartPreference(chartTopicKey, activeChartType);
+                    setChartOverrides((prev) => {
+                      const next = { ...prev };
+                      delete next[chartTopicKey];
+                      return next;
+                    });
+                  }
+                : undefined
+            }
             data={viewModel.chartData}
             primaryLabel={viewModel.primaryLabel}
             targetLabel={viewModel.targetLabel}
@@ -1268,7 +1301,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#0F4C5C]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#00609e]">
             <Info className="h-4 w-4" />
             <span>Leitura de Gestão ({topicMeta.shortLabel})</span>
           </div>

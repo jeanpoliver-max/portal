@@ -1020,7 +1020,11 @@ export default function App() {
             {canOpenAdminFromHeader && activeAdminUnit && (
               <button
                 type="button"
-                onClick={() => handleOpenAdmin('indicadores_meta')}
+                onClick={() =>
+                  handleOpenAdmin(
+                    activeTopic === 'contratos' ? 'contratos' : 'indicadores_meta'
+                  )
+                }
                 className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'admin'
                     ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
@@ -1147,6 +1151,49 @@ export default function App() {
               canDownload={activePublicPermissions.can_download}
               onAuditDownload={(entity, targetId, summary) =>
                 handleAuditAction('FILE_DOWNLOAD', entity, targetId, summary)
+              }
+              onSaveChartPreference={
+                activePublicPermissions.can_create_edit_goals && authUser
+                  ? (topic, chartType) => {
+                      if (!enforceActiveSessionOrLogout()) return;
+                      const prevUnit = activePublicUnit;
+                      const nextUnit = normalizeUnitDatabase(
+                        {
+                          ...prevUnit,
+                          chart_preferences: {
+                            ...prevUnit.chart_preferences,
+                            [topic]: chartType,
+                          },
+                        },
+                        prevUnit.id
+                      );
+                      const nextUnits = storeRef.current.units.map((u) =>
+                        u.id === prevUnit.id ? nextUnit : u
+                      );
+                      const nextStore: MultiUnitStore = {
+                        ...storeRef.current,
+                        units: nextUnits,
+                      };
+                      setStore(nextStore);
+                      if (portalUser.role === 'master_admin') {
+                        saveMultiUnitStore(nextStore);
+                      }
+                      void syncUnitDiffToCloud(
+                        prevUnit,
+                        nextUnit,
+                        authUser.uid,
+                        cloudInitialized,
+                        portalUser
+                      )
+                        .then(() => {
+                          setCloudInitialized(true);
+                          showToast('Visualização padrão do gráfico salva na nuvem.');
+                        })
+                        .catch(() => {
+                          showToast('Não foi possível salvar a preferência gráfica na nuvem.');
+                        });
+                    }
+                  : undefined
               }
               onRegisterPdfBuilder={(builder) => {
                 pdfBuilderRef.current = builder;
