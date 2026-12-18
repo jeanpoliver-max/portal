@@ -9,6 +9,7 @@ import {
   Download,
   Edit3,
   Eraser,
+  FileSpreadsheet,
   FileText,
   GitBranch,
   Lock,
@@ -21,6 +22,12 @@ import {
 } from 'lucide-react';
 import { FIREBASE_PROJECT_ID } from '../firebase';
 import { CONTRATOS_MASTER_UPA_JETEL } from '../data/contractsSeed';
+import {
+  ContractsExcelParseResult,
+  downloadContractsExcelTemplate,
+  exportContractsToExcel,
+  parseContractsExcelFile,
+} from '../utils/contractsExcel';
 import {
   AdminSectionId,
   AlertaEncaminhamento,
@@ -310,6 +317,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [conFileError, setConFileError] = useState<string | null>(null);
   const [conDownloadingId, setConDownloadingId] = useState<string | null>(null);
   const [conExportingPdf, setConExportingPdf] = useState(false);
+  const [conExcelPreview, setConExcelPreview] = useState<ContractsExcelParseResult | null>(null);
+  const [conExcelError, setConExcelError] = useState<string | null>(null);
+  const [conExcelLoading, setConExcelLoading] = useState(false);
+  const [conExcelUpdateExisting, setConExcelUpdateExisting] = useState(true);
 
   // --- Form 7: Sazonalidades ---
   const [sazEditId, setSazEditId] = useState<string | null>(null);
@@ -705,6 +716,79 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       'contratos_lote',
       db.id,
       `Importação em lote de ${toAdd.length} contrato(s) da Planilha Master.`
+    );
+  };
+
+  const handleSelectContractsExcelFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !canContracts || !canUpload) return;
+    setConExcelError(null);
+    setConExcelPreview(null);
+    setConExcelLoading(true);
+    try {
+      const parsed = await parseContractsExcelFile(file, contratosList);
+      setConExcelPreview(parsed);
+    } catch (err) {
+      setConExcelError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível ler a planilha. Verifique o formato (.xlsx, .xls ou .csv).'
+      );
+    } finally {
+      setConExcelLoading(false);
+    }
+  };
+
+  const handleConfirmExcelImport = () => {
+    if (!conExcelPreview || !canContracts || !canUpload) return;
+
+    const updatedMap = new Map(contratosList.map((c) => [c.id, c]));
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    for (const item of conExcelPreview.items) {
+      if (item.action === 'update' && item.matchedId) {
+        if (!conExcelUpdateExisting) continue;
+        updatedMap.set(item.matchedId, {
+          ...item.contract,
+          id: item.matchedId,
+        });
+        updatedCount++;
+      } else {
+        updatedMap.set(item.contract.id, item.contract);
+        createdCount++;
+      }
+    }
+
+    if (createdCount === 0 && updatedCount === 0) {
+      setConExcelError('Nenhum registro novo para importar com a opção atual selecionada.');
+      return;
+    }
+
+    const merged = Array.from(updatedMap.values());
+    onUpdateDb(
+      { ...db, contratos: merged },
+      `Planilha "${conExcelPreview.fileName}" importada: ${createdCount} novo(s) e ${updatedCount} atualizado(s).`
+    );
+    onAuditAction?.(
+      createdCount > 0 ? 'RECORD_CREATED' : 'RECORD_UPDATED',
+      'contratos_excel',
+      db.id,
+      `Importação Excel "${conExcelPreview.fileName}": ${createdCount} criado(s), ${updatedCount} atualizado(s).`
+    );
+    setConExcelPreview(null);
+    setConExcelError(null);
+  };
+
+  const handleExportContractsExcel = () => {
+    if (!canDownload) return;
+    exportContractsToExcel(contratosList, db.unidade.nome);
+    onAuditAction?.(
+      'FILE_DOWNLOAD',
+      'contratos_excel',
+      db.id,
+      `Exportação Excel de ${contratosList.length} contrato(s) da unidade.`
     );
   };
 
@@ -2737,9 +2821,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {activeTab === 'contratos' && (
         <div className="space-y-6">
           {missingMasterCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs">
-              <div className="text-teal-950">
-                <strong className="font-semibold">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#48a6f7]/40 bg-sky-50/70 p-4 text-xs">
+              <div className="text-slate-900">
+                <strong className="font-semibold text-[#00609e]">
                   Consolidação Master UPA Jetel Mendes (24 instrumentos históricos e atuais):
                 </strong>{' '}
                 existem <strong>{missingMasterCount}</strong> contrato(s) da planilha de referência ainda não importados nesta unidade. Importe em 1 clique e depois suba os PDFs ou renove os vencidos.
@@ -2747,13 +2831,197 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="button"
                 onClick={handleImportMasterContracts}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A47] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Database className="h-3.5 w-3.5" />
                 Importar Planilha Master ({missingMasterCount} contratos)
               </button>
             </div>
           )}
+
+          {/* Painel de Importação / Exportação Excel (.xlsx / .csv) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="max-w-2xl">
+                <h3 className="flex items-center gap-2 font-display text-sm font-bold text-slate-900">
+                  <FileSpreadsheet className="h-4 w-4 text-[#00609e]" />
+                  Importar ou Exportar Contratos via Excel (.xlsx / .csv)
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Envie sua planilha no formato da <strong>Consolidação Master</strong> (mesmo com linhas de título mescladas no topo). O sistema identifica automaticamente as colunas (Lote, ID, Nº Contrato, Fornecedor, CNPJ, Categoria, Objeto, Valor, Início, Término, Renovação, Status e Aditivos), valida os dados e exibe uma prévia antes de gravar na nuvem.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => downloadContractsExcelTemplate()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#00609e]" />
+                  Baixar Modelo Excel (.xlsx)
+                </button>
+
+                {canDownload && contratosList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportContractsExcel}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#00609e]" />
+                    Exportar Atuais (.xlsx)
+                  </button>
+                )}
+
+                {canUpload ? (
+                  <label className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer whitespace-nowrap">
+                    <Upload className="h-3.5 w-3.5" />
+                    {conExcelLoading ? 'Lendo planilha...' : 'Importar Excel / CSV'}
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      onChange={(e) => void handleSelectContractsExcelFile(e)}
+                      className="hidden"
+                      disabled={conExcelLoading}
+                    />
+                  </label>
+                ) : (
+                  <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-500">
+                    <Lock className="h-3.5 w-3.5" />
+                    Upload restrito
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {conExcelError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                {conExcelError}
+              </div>
+            )}
+
+            {conExcelPreview && (
+              <div className="rounded-lg border border-[#48a6f7]/40 bg-sky-50/50 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-slate-800 tabular-nums">
+                    <p className="font-semibold text-[#00609e]">
+                      Prévia da planilha: {conExcelPreview.fileName} (aba &ldquo;{conExcelPreview.sheetName}&rdquo;, cabeçalho na linha {conExcelPreview.headerRowNumber})
+                    </p>
+                    <p className="mt-0.5 text-slate-600">
+                      {conExcelPreview.items.length} contrato(s) válido(s) ·{' '}
+                      <strong className="text-emerald-700">{conExcelPreview.newCount} novo(s)</strong> ·{' '}
+                      <strong className="text-amber-700">{conExcelPreview.updateCount} atualização(ões)</strong>
+                      {conExcelPreview.warnings.length > 0 && (
+                        <>
+                          {' '}
+                          · <strong className="text-red-700">{conExcelPreview.warnings.length} aviso(s)</strong>
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={conExcelUpdateExisting}
+                      onChange={(e) => setConExcelUpdateExisting(e.target.checked)}
+                      className="rounded border-slate-300 text-[#00609e]"
+                    />
+                    Atualizar existentes (mesmo ID / Nº Contrato)
+                  </label>
+                </div>
+
+                {conExcelPreview.warnings.length > 0 && (
+                  <ul className="max-h-24 overflow-y-auto rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900 space-y-0.5 list-disc pl-6">
+                    {conExcelPreview.warnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="max-h-60 overflow-auto rounded-lg border border-slate-200 bg-white">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                      <tr>
+                        <th className="px-3 py-2">Ação</th>
+                        <th className="px-3 py-2">Nº Contrato</th>
+                        <th className="px-3 py-2">Fornecedor</th>
+                        <th className="px-3 py-2">CNPJ</th>
+                        <th className="px-3 py-2 text-right">Valor Mensal</th>
+                        <th className="px-3 py-2">Vigência</th>
+                        <th className="px-3 py-2">Situação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {conExcelPreview.items.map((item) => {
+                        const willSkip = item.action === 'update' && !conExcelUpdateExisting;
+                        return (
+                          <tr
+                            key={item.contract.id}
+                            className={willSkip ? 'opacity-45 bg-slate-50' : 'hover:bg-slate-50/70'}
+                          >
+                            <td className="px-3 py-2 font-semibold whitespace-nowrap">
+                              {willSkip ? (
+                                <span className="text-slate-500">Ignorar</span>
+                              ) : item.action === 'create' ? (
+                                <span className="text-emerald-700">Novo</span>
+                              ) : (
+                                <span className="text-amber-700">Atualizar</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">
+                              {item.contract.numero_contrato || '—'}
+                            </td>
+                            <td className="px-3 py-2 font-medium text-slate-900">
+                              {item.contract.nome_fantasia}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-slate-600">
+                              {item.contract.cnpj}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono whitespace-nowrap">
+                              {item.contract.valor > 0
+                                ? formatCurrencyBR(item.contract.valor)
+                                : 'Demanda'}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-slate-600">
+                              {formatDateBR(item.contract.data_inicio)} a{' '}
+                              {item.contract.prazo_indeterminado
+                                ? 'Indet.'
+                                : formatDateBR(item.contract.data_fim)}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-slate-700 capitalize">
+                              {item.contract.situacao_contratual || 'ativo'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConExcelPreview(null);
+                      setConExcelError(null);
+                    }}
+                    className="h-9 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmExcelImport}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer"
+                  >
+                    <CloudUpload className="h-3.5 w-3.5" />
+                    Confirmar Importação e Salvar na Nuvem
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <form
             onSubmit={(e) => void handleSaveContrato(e)}

@@ -159,7 +159,7 @@ export async function generateDashboardPdfReport(payload: PdfReportPayload): Pro
   const contentWidth = pageWidth - margin * 2;
 
   // Header Banner
-  doc.setFillColor(15, 76, 92); // #0F4C5C institutional deep teal/navy
+  doc.setFillColor(0, 96, 158); // #00609e Hemera institutional blue
   doc.rect(0, 0, pageWidth, 28, 'F');
 
   doc.setTextColor(255, 255, 255);
@@ -222,7 +222,7 @@ export async function generateDashboardPdfReport(payload: PdfReportPayload): Pro
   if (payload.managementAnalysis.trim()) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
-    doc.setTextColor(15, 76, 92);
+    doc.setTextColor(0, 96, 158);
     doc.text('Leitura de Gestão Registrada:', margin, cursorY);
     cursorY += 4.2;
 
@@ -325,7 +325,7 @@ export async function generateDashboardPdfReport(payload: PdfReportPayload): Pro
         lineWidth: 0.2,
       },
       headStyles: {
-        fillColor: [15, 76, 92],
+        fillColor: [0, 96, 158],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
         fontSize: 8,
@@ -436,7 +436,7 @@ export function buildContractsPdfPayload(params: {
     {
       label: 'Crítico / Verificar Aditivo',
       value: formatNumberBR(vermelhoCount),
-      detail: 'Marcador vermelho (≤ 10d / venc.)',
+      detail: 'Marcador vermelho (ate 10d / venc.)',
     },
   ];
 
@@ -502,7 +502,7 @@ export function buildContractsPdfPayload(params: {
       valorAtivoTotal
     )}/mês (${verdeCount} com marcador verde/indeterminado, ${amareloCount} com marcador amarelo entre 11 e 20 dias e ${vermelhoCount} com marcador vermelho em até 10 dias ou vencido), além de ${historicalCount} registro(s) histórico(s) (renovados, distratados ou substituídos).`,
     managementAnalysis:
-      'Classificação automática de vigência: Verde (> 20 dias ou Prazo Indeterminado), Amarelo (11 a 20 dias antes do término) e Vermelho (≤ 10 dias ou vencido). Contratos distratados, substituídos ou renovados ficam preservados no histórico.',
+      'Classificação automática de vigência: Verde (> 20 dias ou Prazo Indeterminado), Amarelo (11 a 20 dias antes do término) e Vermelho (até 10 dias ou vencido). Contratos distratados, substituídos ou renovados ficam preservados no histórico.',
     tableTitle: 'Relação de Contratos (Nº · Nome Fantasia · CNPJ · Valor · Vigência)',
     tableHeaders,
     tableRows,
