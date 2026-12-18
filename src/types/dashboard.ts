@@ -190,3 +190,95 @@ export type AdminSectionId =
   | 'sazonalidades'
   | 'graficos_analises'
   | 'dados_seguranca';
+
+export type PortalRole = 'master_admin' | 'delegated_manager' | 'operator' | 'viewer';
+export type PortalUserStatus = 'ativo' | 'inativo';
+
+export interface UnitPermissionFlags {
+  can_view: boolean;
+  can_create_edit_goals: boolean;
+  can_manage_contracts: boolean;
+  can_download: boolean;
+  can_upload: boolean;
+  can_delete: boolean;
+}
+
+export type UnitPermissionsMap = Record<string, UnitPermissionFlags>;
+
+export interface PortalUser {
+  uid: string;
+  email: string;
+  nome: string;
+  cargo: string;
+  empresa: string;
+  setor_unidade: string;
+  role: PortalRole;
+  status: PortalUserStatus;
+  can_register_users: boolean;
+  unit_permissions: UnitPermissionsMap;
+  access_expires_at: string | null; // ISO UTC string ou null (vitalício / não expira)
+  must_change_password: boolean;
+  created_at: string;
+  created_by_uid: string;
+  created_by_nome: string;
+  inactivated_at: string | null;
+  inactivated_by_uid: string | null;
+  inactivated_by_nome: string | null;
+  lgpd_accepted_at: string | null;
+  lgpd_version: string | null;
+  last_login_at: string | null;
+  updated_at: string;
+}
+
+export interface PortalInvite {
+  id: string;
+  email: string;
+  nome: string;
+  cargo: string;
+  empresa: string;
+  setor_unidade: string;
+  role: Exclude<PortalRole, 'master_admin'> | 'master_admin';
+  status: PortalUserStatus;
+  can_register_users: boolean;
+  unit_permissions: UnitPermissionsMap;
+  access_expires_at: string | null;
+  must_change_password: boolean;
+  created_at: string;
+  created_by_uid: string;
+  created_by_nome: string;
+}
+
+export type AuditEventType =
+  | 'LOGIN_SUCESSO'
+  | 'LOGIN_BLOQUEADO_EXPIRADO'
+  | 'LOGIN_BLOQUEADO_INATIVO'
+  | 'LOGOUT'
+  | 'PAGE_VIEW'
+  | 'USER_CREATED'
+  | 'USER_UPDATED'
+  | 'USER_INACTIVATED'
+  | 'PERMISSION_CHANGED'
+  | 'RECORD_CREATED'
+  | 'RECORD_UPDATED'
+  | 'RECORD_DELETED'
+  | 'FILE_UPLOAD'
+  | 'FILE_DOWNLOAD'
+  | 'LGPD_ACCEPTED';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string; // ISO UTC
+  actor_uid: string;
+  actor_nome: string;
+  actor_email: string;
+  empresa: string;
+  setor_unidade: string;
+  event_type: AuditEventType;
+  target_project_or_unit: string;
+  target_entity: string;
+  target_id: string;
+  action_summary: string;
+  route: string;
+  metadata?: Record<string, string | number | boolean | null>;
+}
+

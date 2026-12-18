@@ -25,6 +25,7 @@ import {
   AdminSectionId,
   AlertaEncaminhamento,
   AnalisesGestao,
+  AuditEventType,
   ChartType,
   ContratoSituacao,
   ContratoUnidade,
@@ -32,12 +33,14 @@ import {
   DashboardUnitDatabase,
   IndicadorMeta,
   OuvidoriaRegistro,
+  PortalUser,
   PrioridadeAlerta,
   ProducaoEspecialidade,
   ProducaoMedica,
   PublicTopicId,
   Sazonalidade,
   StatusDeliberacao,
+  UnitPermissionFlags,
 } from '../types/dashboard';
 import {
   calculateAchievement,
@@ -88,6 +91,15 @@ interface AdminPanelProps {
   isSyncingCloud: boolean;
   onPublishCurrentToCloud: () => Promise<void>;
   onReloadFromCloud: () => Promise<void>;
+  portalUser: PortalUser;
+  unitPermissions: UnitPermissionFlags;
+  onAuditAction?: (
+    eventType: AuditEventType,
+    targetEntity: string,
+    targetId: string,
+    actionSummary: string,
+    metadata?: Record<string, string | number | boolean | null>
+  ) => void;
 }
 
 const ADMIN_TABS: { id: AdminSectionId; label: string }[] = [
@@ -173,10 +185,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   isSyncingCloud,
   onPublishCurrentToCloud,
   onReloadFromCloud,
+  portalUser,
+  unitPermissions,
+  onAuditAction,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminSectionId>(
-    initialTab || 'indicadores_meta'
+  const isMaster = portalUser.role === 'master_admin';
+  const canGoals = unitPermissions.can_create_edit_goals;
+  const canContracts = unitPermissions.can_manage_contracts;
+  const canDownload = unitPermissions.can_download;
+  const canUpload = unitPermissions.can_upload;
+  const canDelete = unitPermissions.can_delete;
+
+  const visibleTabs = useMemo(
+    () =>
+      ADMIN_TABS.filter((tab) => {
+        if (tab.id === 'unidades') return isMaster || canGoals;
+        if (tab.id === 'contratos') return canContracts;
+        if (tab.id === 'dados_seguranca') {
+          return isMaster || canDownload || canUpload || canDelete;
+        }
+        return canGoals;
+      }),
+    [isMaster, canGoals, canContracts, canDownload, canUpload, canDelete]
   );
+
+  const [activeTab, setActiveTab] = useState<AdminSectionId>(() => {
+    if (initialTab && visibleTabs.some((t) => t.id === initialTab)) {
+      return initialTab;
+    }
+    return visibleTabs[0]?.id || 'indicadores_meta';
+  });
+
+  React.useEffect(() => {
+    if (visibleTabs.length > 0 && !visibleTabs.some((t) => t.id === activeTab)) {
+      setActiveTab(visibleTabs[0].id);
+    }
+  }, [activeTab, visibleTabs]);
+
   const [confirmZeroOpen, setConfirmZeroOpen] = useState(false);
 
   // --- Form 0: Unidades ---
@@ -332,8 +377,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleSaveIndicador = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!indNome.trim()) return;
+    if (!canGoals || !indNome.trim()) return;
     const temp = deriveTemporalFields(indDataRef);
+    const isEdit = Boolean(indEditId);
     const record: IndicadorMeta = {
       id: indEditId || generateId('ind'),
       data_referencia: temp.data_referencia,
@@ -351,7 +397,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     onUpdateDb(
       { ...db, indicadores_meta: nextList },
-      indEditId ? 'Indicador atualizado com sucesso.' : 'Novo indicador salvo na base.'
+      isEdit ? 'Indicador atualizado com sucesso.' : 'Novo indicador salvo na base.'
+    );
+    onAuditAction?.(
+      isEdit ? 'RECORD_UPDATED' : 'RECORD_CREATED',
+      'indicador_meta',
+      record.id,
+      `${isEdit ? 'Atualização' : 'Inclusão'} do indicador "${record.nome}" (${record.data_referencia}).`
     );
     resetIndForm();
   };
@@ -369,8 +421,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleSaveEsp = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!espServico.trim()) return;
+    if (!canGoals || !espServico.trim()) return;
     const temp = deriveTemporalFields(espDataRef);
+    const isEdit = Boolean(espEditId);
     const record: ProducaoEspecialidade = {
       id: espEditId || generateId('pe'),
       data_referencia: temp.data_referencia,
@@ -388,7 +441,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     onUpdateDb(
       { ...db, producao_especialidades: nextList },
-      espEditId ? 'Registro assistencial atualizado.' : 'Produção adicionada à base.'
+      isEdit ? 'Registro assistencial atualizado.' : 'Produção adicionada à base.'
+    );
+    onAuditAction?.(
+      isEdit ? 'RECORD_UPDATED' : 'RECORD_CREATED',
+      'producao_especialidade',
+      record.id,
+      `${isEdit ? 'Atualização' : 'Inclusão'} de produção "${record.servico}" (${record.data_referencia}).`
     );
     resetEspForm();
   };
@@ -404,8 +463,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleSaveMed = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!medProfissional.trim()) return;
+    if (!canGoals || !medProfissional.trim()) return;
     const temp = deriveTemporalFields(medDataRef);
+    const isEdit = Boolean(medEditId);
     const record: ProducaoMedica = {
       id: medEditId || generateId('pm'),
       data_referencia: temp.data_referencia,
@@ -421,7 +481,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     onUpdateDb(
       { ...db, producao_medica: nextList },
-      medEditId ? 'Produção médica atualizada.' : 'Registro médico salvo.'
+      isEdit ? 'Produção médica atualizada.' : 'Registro médico salvo.'
+    );
+    onAuditAction?.(
+      isEdit ? 'RECORD_UPDATED' : 'RECORD_CREATED',
+      'producao_medica',
+      record.id,
+      `${isEdit ? 'Atualização' : 'Inclusão'} de produção médica "${record.nome_profissional}" (${record.data_referencia}).`
     );
     resetMedForm();
   };
@@ -440,7 +506,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleSaveOuv = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canGoals) return;
     const temp = deriveTemporalFields(ouvDataRef);
+    const isEdit = Boolean(ouvEditId);
     const record: OuvidoriaRegistro = {
       id: ouvEditId || generateId('ouv'),
       data_referencia: temp.data_referencia,
@@ -464,7 +532,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     onUpdateDb(
       { ...db, ouvidoria: nextList },
-      ouvEditId ? 'Registro de ouvidoria atualizado.' : 'Ouvidoria adicionada.'
+      isEdit ? 'Registro de ouvidoria atualizado.' : 'Ouvidoria adicionada.'
+    );
+    onAuditAction?.(
+      isEdit ? 'RECORD_UPDATED' : 'RECORD_CREATED',
+      'ouvidoria',
+      record.id,
+      `${isEdit ? 'Atualização' : 'Inclusão'} de registro de Ouvidoria (${record.data_referencia}).`
     );
     resetOuvForm();
   };
@@ -481,8 +555,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleSaveAlerta = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!alTitulo.trim()) return;
+    if (!canGoals || !alTitulo.trim()) return;
     const temp = deriveTemporalFields(alDataRef);
+    const isEdit = Boolean(alEditId);
     const record: AlertaEncaminhamento = {
       id: alEditId || generateId('al'),
       data_referencia: temp.data_referencia,
@@ -498,7 +573,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     onUpdateDb(
       { ...db, alertas_encaminhamentos: nextList },
-      alEditId ? 'Alerta atualizado.' : 'Alerta cadastrado.'
+      isEdit ? 'Alerta atualizado.' : 'Alerta cadastrado.'
+    );
+    onAuditAction?.(
+      isEdit ? 'RECORD_UPDATED' : 'RECORD_CREATED',
+      'alerta_encaminhamento',
+      record.id,
+      `${isEdit ? 'Atualização' : 'Inclusão'} do alerta "${record.titulo}".`
     );
     resetAlForm();
   };
@@ -561,7 +642,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleSelectContratoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || !canUpload) return;
+    if (conEditId && conExistingFileMeta.nome && !canDelete) {
+      setConFileError(
+        'Para substituir um arquivo já anexado ao contrato, seu usuário precisa também da permissão de exclusão.'
+      );
+      return;
+    }
     setConFileError(null);
     try {
       const prepared = await prepareContractFileUpload(file);
@@ -602,6 +689,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleImportMasterContracts = () => {
+    if (!canContracts) return;
     const existingIds = new Set(contratosList.map((c) => c.id));
     const toAdd = CONTRATOS_MASTER_UPA_JETEL.filter((seed) => !existingIds.has(seed.id));
     if (toAdd.length === 0) {
@@ -612,10 +700,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       { ...db, contratos: [...contratosList, ...toAdd] },
       `${toAdd.length} contrato(s) da Planilha Master importado(s) com sucesso. Agora anexe os PDFs ou use "Renovar" para atualizar os aditivos.`
     );
+    onAuditAction?.(
+      'RECORD_CREATED',
+      'contratos_lote',
+      db.id,
+      `Importação em lote de ${toAdd.length} contrato(s) da Planilha Master.`
+    );
   };
 
   const handleSaveContrato = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canContracts) return;
+    const isEdit = Boolean(conEditId);
     const effectiveCnpj = conCnpjNaoInformado ? 'Não informado no doc' : formatCNPJInput(conCnpj);
     const effectiveDataFim = conDataFim || (conPrazoIndeterminado ? conDataInicio : '');
     if (!conNomeFantasia.trim() || !effectiveCnpj.trim() || !conDataInicio || !effectiveDataFim) {
@@ -698,20 +794,41 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     onUpdateDb(
       { ...db, contratos: nextList },
-      conEditId
+      isEdit
         ? 'Contrato atualizado com sucesso.'
         : conMotherId
         ? 'Renovação de contrato cadastrada com referência ao contrato mãe.'
         : 'Novo contrato cadastrado na unidade.'
     );
+    onAuditAction?.(
+      isEdit ? 'RECORD_UPDATED' : 'RECORD_CREATED',
+      'contrato',
+      record.id,
+      `${isEdit ? 'Atualização' : 'Cadastro'} do contrato "${record.nome_fantasia}" (${record.cnpj}).`
+    );
+    if (conPreparedFile) {
+      onAuditAction?.(
+        'FILE_UPLOAD',
+        'contrato_anexo',
+        record.id,
+        `Upload do arquivo "${conPreparedFile.fileName}" (${formatFileSizeBR(conPreparedFile.size)}) no contrato "${record.nome_fantasia}".`
+      );
+    }
     resetContratoForm();
   };
 
   const handleDownloadAdminContrato = async (contrato: ContratoUnidade) => {
+    if (!canDownload) return;
     setConFileError(null);
     setConDownloadingId(contrato.id);
     try {
       await downloadContractFile(db.id, contrato);
+      onAuditAction?.(
+        'FILE_DOWNLOAD',
+        'contrato_anexo',
+        contrato.id,
+        `Download administrativo do arquivo "${contrato.arquivo_nome}" (${contrato.nome_fantasia}).`
+      );
     } catch (err) {
       setConFileError(
         err instanceof Error ? err.message : 'Falha ao baixar arquivo do contrato.'
@@ -722,6 +839,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleExportAdminContractsPdf = async () => {
+    if (!canDownload) return;
     setConExportingPdf(true);
     setConFileError(null);
     try {
@@ -733,6 +851,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         sazonalidades: db.sazonalidades,
         includeRenewedHistory: true,
       });
+      onAuditAction?.(
+        'FILE_DOWNLOAD',
+        'relatorio_contratos_pdf',
+        db.id,
+        `Exportação administrativa do Relatório PDF de Contratos (${db.unidade.nome}).`
+      );
     } catch {
       setConFileError('Erro ao gerar o relatório PDF de contratos.');
     } finally {
@@ -743,7 +867,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   // --- Handlers: Sazonalidades ---
   const handleSaveSazonalidade = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sazNome.trim() || !sazInicio || !sazFim) return;
+    if (!canGoals || !sazNome.trim() || !sazInicio || !sazFim) return;
+    const isEdit = Boolean(sazEditId);
     const record: Sazonalidade = {
       id: sazEditId || generateId('saz'),
       nome: sazNome.trim(),
@@ -758,7 +883,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     onUpdateDb(
       { ...db, sazonalidades: nextList },
-      sazEditId ? 'Sazonalidade atualizada.' : 'Período sazonal cadastrado.'
+      isEdit ? 'Sazonalidade atualizada.' : 'Período sazonal cadastrado.'
+    );
+    onAuditAction?.(
+      isEdit ? 'RECORD_UPDATED' : 'RECORD_CREATED',
+      'sazonalidade',
+      record.id,
+      `${isEdit ? 'Atualização' : 'Inclusão'} do período sazonal "${record.nome}".`
     );
     setSazEditId(null);
     setSazNome('');
@@ -767,10 +898,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // --- Handlers: Clear Base / Zero Data ---
   const handleClearBase = () => {
+    if (!canDelete || (!isMaster && !canGoals)) return;
     const empty = clearDatabaseToEmpty(true, db);
     onUpdateDb(
       empty,
       'Base zerada com sucesso. Todos os registros foram removidos para novo preenchimento.'
+    );
+    onAuditAction?.(
+      'RECORD_DELETED',
+      'unidade_base_completa',
+      db.id,
+      `Limpeza/zeramento completo dos registros operacionais da unidade ${db.unidade.nome}.`
     );
     setConfirmZeroOpen(false);
   };
@@ -789,16 +927,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleExportJSON = () => {
+    if (!canDownload) return;
+    const filename = `upa-base-${db.id}-${new Date().toISOString().slice(0, 10)}.json`;
     triggerDownload(
       JSON.stringify(db, null, 2),
-      `upa-jetel-mendes-base-${new Date().toISOString().slice(0, 10)}.json`,
+      filename,
       'application/json;charset=utf-8'
+    );
+    onAuditAction?.(
+      'FILE_DOWNLOAD',
+      'backup_json',
+      db.id,
+      `Exportação de backup JSON completo da unidade ${db.unidade.nome}.`,
+      { filename }
     );
   };
 
   const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !canUpload || (!isMaster && (!canGoals || !canContracts))) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
@@ -807,6 +954,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           throw new Error('Estrutura JSON inválida.');
         }
         onUpdateDb({ ...parsed, id: db.id }, 'Base JSON importada e aplicada com sucesso.');
+        onAuditAction?.(
+          'FILE_UPLOAD',
+          'backup_json',
+          db.id,
+          `Importação de backup JSON (${file.name}) na unidade ${db.unidade.nome}.`
+        );
       } catch {
         onUpdateDb(db, 'Erro ao ler JSON: arquivo inválido.');
       }
@@ -828,6 +981,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleSaveUnitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!unitNome.trim()) return;
+    if (!unitEditId && !isMaster) return;
+    if (unitEditId && !isMaster && !canGoals) return;
 
     if (unitEditId) {
       const targetUnit = units.find((u) => u.id === unitEditId);
@@ -865,6 +1020,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           ),
         });
       }
+      onAuditAction?.(
+        'RECORD_UPDATED',
+        'unidade',
+        targetUnit.id,
+        `Dados cadastrais da unidade "${unitNome.trim()}" atualizados.`
+      );
       resetUnitForm();
       return;
     }
@@ -882,10 +1043,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitMetaOuvidoria) || 80)),
     });
     await onCreateUnit(created);
+    onAuditAction?.(
+      'RECORD_CREATED',
+      'unidade',
+      created.id,
+      `Nova unidade criada: "${created.unidade.nome}" (${created.unidade.municipio}).`
+    );
     resetUnitForm();
   };
 
   const handleExportCSV = () => {
+    if (!canDownload) return;
     const rows = db[csvTarget];
     if (!rows || rows.length === 0) {
       onUpdateDb(db, 'A tabela selecionada não possui registros para exportar.');
@@ -908,11 +1076,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       `${csvTarget}-${new Date().toISOString().slice(0, 10)}.csv`,
       'text/csv;charset=utf-8'
     );
+    onAuditAction?.(
+      'FILE_DOWNLOAD',
+      `csv_${csvTarget}`,
+      db.id,
+      `Exportação CSV da tabela ${csvTarget} (${rows.length} linhas) da unidade ${db.unidade.nome}.`
+    );
   };
 
   const handleImportCSV = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !canUpload || !canGoals) return;
     const reader = new FileReader();
     reader.onload = () => {
       const parsed = parseCSV(String(reader.result));
@@ -1013,6 +1187,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           `${imported.length} alerta(s) importado(s) via CSV.`
         );
       }
+      onAuditAction?.(
+        'FILE_UPLOAD',
+        `csv_${csvTarget}`,
+        db.id,
+        `Importação CSV (${file.name}, ${parsed.length} linhas) em ${csvTarget} da unidade ${db.unidade.nome}.`
+      );
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -1036,21 +1216,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setConfirmZeroOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Eraser className="h-3.5 w-3.5" />
-              Limpar Base / Zerar Dados
-            </button>
+            {canDelete && (isMaster || canGoals) && (
+              <button
+                type="button"
+                onClick={() => setConfirmZeroOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                Limpar Base / Zerar Dados
+              </button>
+            )}
             <button
               type="button"
               onClick={onLockAdmin}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Lock className="h-3.5 w-3.5" />
-              Sair e Bloquear Admin
+              Voltar ao Painel de Consulta
             </button>
           </div>
         </div>
@@ -1076,17 +1258,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               ))}
             </select>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('unidades')}
-            className="inline-flex h-8 items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-[#0F4C5C] hover:bg-slate-50 cursor-pointer sm:self-auto"
-          >
-            <Building2 className="h-3.5 w-3.5" />
-            Gerenciar / Nova Unidade
-          </button>
+          {(isMaster || canGoals) && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('unidades')}
+              className="inline-flex h-8 items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-[#0F4C5C] hover:bg-slate-50 cursor-pointer sm:self-auto"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              {isMaster ? 'Gerenciar / Nova Unidade' : 'Dados da Unidade'}
+            </button>
+          )}
         </div>
 
-        {!cloudInitialized && (
+        {!cloudInitialized && isMaster && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs">
             <div className="text-amber-900">
               <strong>Base inicial ainda não publicada na nuvem:</strong> os dados estão salvos apenas localmente no momento. Clique ao lado para gravar todas as unidades no Firebase Firestore e liberar para qualquer dispositivo.
@@ -1103,7 +1287,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         )}
 
-        {confirmZeroOpen && (
+        {confirmZeroOpen && canDelete && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50/70 px-4 py-3 text-xs">
             <span className="font-medium text-red-900">
               Confirmar exclusão de todos os registros atuais (indicadores, produção, médica, ouvidoria e alertas) para começar do zero?
@@ -1130,7 +1314,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       {/* Topic Tabs */}
       <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-2">
-        {ADMIN_TABS.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -1149,21 +1333,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 0: Unidades */}
       {activeTab === 'unidades' && (
         <div className="space-y-6">
-          <form
-            onSubmit={(e) => void handleSaveUnitForm(e)}
-            className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-[#0F4C5C]" />
-                <h3 className="font-display text-base font-semibold text-slate-900">
-                  {unitEditId ? 'Editar Unidade Cadastrada' : 'Cadastrar Nova Unidade de Saúde'}
-                </h3>
+          {(isMaster || unitEditId) ? (
+            <form
+              onSubmit={(e) => void handleSaveUnitForm(e)}
+              className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-[#0F4C5C]" />
+                  <h3 className="font-display text-base font-semibold text-slate-900">
+                    {unitEditId ? 'Editar Unidade Cadastrada' : 'Cadastrar Nova Unidade de Saúde'}
+                  </h3>
+                </div>
+                <span className="text-xs text-slate-500">
+                  Cada unidade mantém indicadores, gráficos e PDFs independentes.
+                </span>
               </div>
-              <span className="text-xs text-slate-500">
-                Cada unidade mantém indicadores, gráficos e PDFs independentes.
-              </span>
-            </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div>
@@ -1234,26 +1419,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-              {unitEditId && (
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                {unitEditId && (
+                  <button
+                    type="button"
+                    onClick={resetUnitForm}
+                    className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancelar edição
+                  </button>
+                )}
                 <button
-                  type="button"
-                  onClick={resetUnitForm}
-                  className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  type="submit"
+                  disabled={isSyncingCloud}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
                 >
-                  Cancelar edição
+                  <Plus className="h-3.5 w-3.5" />
+                  {unitEditId ? 'Atualizar Unidade' : 'Criar Unidade e Selecionar'}
                 </button>
-              )}
-              <button
-                type="submit"
-                disabled={isSyncingCloud}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {unitEditId ? 'Atualizar Unidade' : 'Criar Unidade e Selecionar'}
-              </button>
+              </div>
+            </form>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs text-slate-600">
+              A criação e exclusão de novas unidades é restrita ao Master Admin. Utilize os botões de edição abaixo para atualizar os dados cadastrais da unidade autorizada.
             </div>
-          </form>
+          )}
 
           <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
@@ -1318,13 +1508,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         >
                           <Edit3 className="inline h-3.5 w-3.5" />
                         </button>
-                        {units.length > 1 && (
+                        {isMaster && units.length > 1 && (
                           confirmDeleteUnitId === u.id ? (
                             <span className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
                                   void onDeleteUnit(u.id);
+                                  onAuditAction?.(
+                                    'RECORD_DELETED',
+                                    'unidade',
+                                    u.id,
+                                    `Unidade "${u.unidade.nome}" excluída permanentemente.`
+                                  );
                                   setConfirmDeleteUnitId(null);
                                 }}
                                 className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white cursor-pointer"
@@ -1576,24 +1772,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           >
                             <Edit3 className="inline h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateDb(
-                                {
-                                  ...db,
-                                  indicadores_meta: db.indicadores_meta.filter(
-                                    (x) => x.id !== item.id
-                                  ),
-                                },
-                                'Indicador removido.'
-                              )
-                            }
-                            className="text-slate-500 hover:text-red-600 cursor-pointer"
-                            title="Excluir"
-                          >
-                            <Trash2 className="inline h-3.5 w-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateDb(
+                                  {
+                                    ...db,
+                                    indicadores_meta: db.indicadores_meta.filter(
+                                      (x) => x.id !== item.id
+                                    ),
+                                  },
+                                  'Indicador removido.'
+                                );
+                                onAuditAction?.(
+                                  'RECORD_DELETED',
+                                  'indicador_meta',
+                                  item.id,
+                                  `Exclusão do indicador "${item.nome}" (${item.data_referencia}).`
+                                );
+                              }}
+                              className="text-slate-500 hover:text-red-600 cursor-pointer"
+                              title="Excluir"
+                            >
+                              <Trash2 className="inline h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1843,23 +2047,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           >
                             <Edit3 className="inline h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateDb(
-                                {
-                                  ...db,
-                                  producao_especialidades: db.producao_especialidades.filter(
-                                    (x) => x.id !== item.id
-                                  ),
-                                },
-                                'Registro removido.'
-                              )
-                            }
-                            className="text-slate-500 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="inline h-3.5 w-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateDb(
+                                  {
+                                    ...db,
+                                    producao_especialidades: db.producao_especialidades.filter(
+                                      (x) => x.id !== item.id
+                                    ),
+                                  },
+                                  'Registro removido.'
+                                );
+                                onAuditAction?.(
+                                  'RECORD_DELETED',
+                                  'producao_especialidade',
+                                  item.id,
+                                  `Exclusão de produção "${item.servico}" (${item.data_referencia}).`
+                                );
+                              }}
+                              className="text-slate-500 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="inline h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -2052,23 +2264,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         >
                           <Edit3 className="inline h-3.5 w-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateDb(
-                              {
-                                ...db,
-                                producao_medica: db.producao_medica.filter(
-                                  (x) => x.id !== item.id
-                                ),
-                              },
-                              'Registro médico excluído.'
-                            )
-                          }
-                          className="text-slate-500 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="inline h-3.5 w-3.5" />
-                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateDb(
+                                {
+                                  ...db,
+                                  producao_medica: db.producao_medica.filter(
+                                    (x) => x.id !== item.id
+                                  ),
+                                },
+                                'Registro médico excluído.'
+                              );
+                              onAuditAction?.(
+                                'RECORD_DELETED',
+                                'producao_medica',
+                                item.id,
+                                `Exclusão de produção médica "${item.nome_profissional}" (${item.data_referencia}).`
+                              );
+                            }}
+                            className="text-slate-500 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="inline h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -2294,21 +2514,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           >
                             <Edit3 className="inline h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateDb(
-                                {
-                                  ...db,
-                                  ouvidoria: db.ouvidoria.filter((x) => x.id !== o.id),
-                                },
-                                'Registro de ouvidoria removido.'
-                              )
-                            }
-                            className="text-slate-500 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="inline h-3.5 w-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateDb(
+                                  {
+                                    ...db,
+                                    ouvidoria: db.ouvidoria.filter((x) => x.id !== o.id),
+                                  },
+                                  'Registro de ouvidoria removido.'
+                                );
+                                onAuditAction?.(
+                                  'RECORD_DELETED',
+                                  'ouvidoria',
+                                  o.id,
+                                  `Exclusão de registro de Ouvidoria (${o.data_referencia}).`
+                                );
+                              }}
+                              className="text-slate-500 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="inline h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -2470,23 +2698,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         >
                           <Edit3 className="inline h-3.5 w-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateDb(
-                              {
-                                ...db,
-                                alertas_encaminhamentos: db.alertas_encaminhamentos.filter(
-                                  (x) => x.id !== a.id
-                                ),
-                              },
-                              'Alerta excluído.'
-                            )
-                          }
-                          className="text-slate-500 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="inline h-3.5 w-3.5" />
-                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateDb(
+                                {
+                                  ...db,
+                                  alertas_encaminhamentos: db.alertas_encaminhamentos.filter(
+                                    (x) => x.id !== a.id
+                                  ),
+                                },
+                                'Alerta excluído.'
+                              );
+                              onAuditAction?.(
+                                'RECORD_DELETED',
+                                'alerta_encaminhamento',
+                                a.id,
+                                `Exclusão do alerta "${a.titulo}".`
+                              );
+                            }}
+                            className="text-slate-500 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="inline h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -2757,18 +2993,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   {formatFileSizeBR(MAX_CONTRACT_FILE_BYTES)})
                 </label>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                    <Upload className="h-3.5 w-3.5" />
-                    {conPreparedFile || conExistingFileMeta.nome
-                      ? 'Substituir arquivo'
-                      : 'Selecionar arquivo (Upload)'}
-                    <input
-                      type="file"
-                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,application/pdf"
-                      onChange={(e) => void handleSelectContratoFile(e)}
-                      className="hidden"
-                    />
-                  </label>
+                  {canUpload ? (
+                    <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                      <Upload className="h-3.5 w-3.5" />
+                      {conPreparedFile || conExistingFileMeta.nome
+                        ? 'Substituir arquivo'
+                        : 'Selecionar arquivo (Upload)'}
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,application/pdf"
+                        onChange={(e) => void handleSelectContratoFile(e)}
+                        className="hidden"
+                      />
+                    </label>
+                  ) : (
+                    <span className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-slate-100 px-3 text-xs text-slate-500">
+                      Upload restrito para este perfil
+                    </span>
+                  )}
                   {conPreparedFile ? (
                     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-800">
                       <Paperclip className="h-3.5 w-3.5" />
@@ -2806,17 +3048,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-              <button
-                type="button"
-                disabled={conExportingPdf || contratosList.length === 0}
-                onClick={() => void handleExportAdminContractsPdf()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-              >
-                <FileText className="h-3.5 w-3.5 text-[#0F4C5C]" />
-                {conExportingPdf
-                  ? 'Gerando Relatório...'
-                  : 'Gerar Relatório de Contratos (PDF)'}
-              </button>
+              {canDownload ? (
+                <button
+                  type="button"
+                  disabled={conExportingPdf || contratosList.length === 0}
+                  onClick={() => void handleExportAdminContractsPdf()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[#0F4C5C]" />
+                  {conExportingPdf
+                    ? 'Gerando Relatório...'
+                    : 'Gerar Relatório de Contratos (PDF)'}
+                </button>
+              ) : (
+                <span className="text-xs text-slate-400">Download de relatórios restrito</span>
+              )}
 
               <div className="flex items-center gap-2">
                 {(conEditId || conMotherId) && (
@@ -2942,7 +3188,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-2">
-                            {item.arquivo_nome && (
+                            {item.arquivo_nome && canDownload && (
                               <button
                                 type="button"
                                 disabled={conDownloadingId === item.id}
@@ -2998,23 +3244,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             >
                               <Edit3 className="inline h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void deleteLocalContractFile(db.id, item.id);
-                                onUpdateDb(
-                                  {
-                                    ...db,
-                                    contratos: contratosList.filter((x) => x.id !== item.id),
-                                  },
-                                  'Contrato removido.'
-                                );
-                              }}
-                              className="text-slate-500 hover:text-red-600 cursor-pointer"
-                              title="Excluir contrato"
-                            >
-                              <Trash2 className="inline h-3.5 w-3.5" />
-                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void deleteLocalContractFile(db.id, item.id);
+                                  onUpdateDb(
+                                    {
+                                      ...db,
+                                      contratos: contratosList.filter((x) => x.id !== item.id),
+                                    },
+                                    'Contrato removido.'
+                                  );
+                                  onAuditAction?.(
+                                    'RECORD_DELETED',
+                                    'contrato',
+                                    item.id,
+                                    `Exclusão do contrato "${item.nome_fantasia}" (${item.cnpj}).`
+                                  );
+                                }}
+                                className="text-slate-500 hover:text-red-600 cursor-pointer"
+                                title="Excluir contrato"
+                              >
+                                <Trash2 className="inline h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -3169,21 +3423,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       >
                         <Edit3 className="inline h-3.5 w-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateDb(
-                            {
-                              ...db,
-                              sazonalidades: db.sazonalidades.filter((x) => x.id !== s.id),
-                            },
-                            'Sazonalidade excluída.'
-                          )
-                        }
-                        className="text-slate-500 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="inline h-3.5 w-3.5" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateDb(
+                              {
+                                ...db,
+                                sazonalidades: db.sazonalidades.filter((x) => x.id !== s.id),
+                              },
+                              'Sazonalidade excluída.'
+                            );
+                            onAuditAction?.(
+                              'RECORD_DELETED',
+                              'sazonalidade',
+                              s.id,
+                              `Exclusão do período sazonal "${s.nome}".`
+                            );
+                          }}
+                          className="text-slate-500 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="inline h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -3313,24 +3575,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="space-y-3 border-b border-slate-100 pb-4">
               <p className="text-xs font-semibold text-slate-700">Backup Completo JSON</p>
               <div className="flex flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleExportJSON}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A47] cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Exportar Base JSON
-                </button>
-                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                  <Upload className="h-3.5 w-3.5" />
-                  Importar JSON
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={handleImportJSON}
-                    className="hidden"
-                  />
-                </label>
+                {canDownload && (
+                  <button
+                    type="button"
+                    onClick={handleExportJSON}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A47] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Exportar Base JSON
+                  </button>
+                )}
+                {canUpload && (isMaster || (canGoals && canContracts)) && (
+                  <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    <Upload className="h-3.5 w-3.5" />
+                    Importar JSON
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleImportJSON}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+                {!canDownload && !(canUpload && (isMaster || (canGoals && canContracts))) && (
+                  <span className="text-xs text-slate-400">
+                    Sem permissão de exportação/importação JSON nesta unidade.
+                  </span>
+                )}
               </div>
             </div>
 
@@ -3352,71 +3623,85 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <option value="alertas_encaminhamentos">Alertas e Encaminhamentos</option>
               </select>
               <div className="flex flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleExportCSV}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Exportar CSV
-                </button>
-                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                  <Upload className="h-3.5 w-3.5" />
-                  Importar CSV
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={handleImportCSV}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setConfirmZeroOpen(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
-                >
-                  <Eraser className="h-3.5 w-3.5" />
-                  Limpar Base / Zerar Dados
-                </button>
-
-                {!confirmReset ? (
+                {canDownload && (
                   <button
                     type="button"
-                    onClick={() => setConfirmReset(true)}
-                    className="text-xs font-medium text-slate-600 hover:underline cursor-pointer"
+                    onClick={handleExportCSV}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
-                    Restaurar dados iniciais (Julho a Novembro/2026)
+                    <Download className="h-3.5 w-3.5" />
+                    Exportar CSV
                   </button>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs">
-                    <span className="text-slate-700">Restaurar dados de Jul–Nov 2026?</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const fresh = resetDatabaseToSeed(db.id);
-                        onUpdateDb(fresh, 'Base restaurada para a série completa de Julho a Novembro/2026.');
-                        setConfirmReset(false);
-                      }}
-                      className="rounded bg-[#0F4C5C] px-2.5 py-1 font-semibold text-white cursor-pointer"
-                    >
-                      Confirmar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReset(false)}
-                      className="rounded border border-slate-300 bg-white px-2.5 py-1 text-slate-700 cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
+                )}
+                {canUpload && canGoals && (
+                  <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    <Upload className="h-3.5 w-3.5" />
+                    Importar CSV
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={handleImportCSV}
+                      className="hidden"
+                    />
+                  </label>
                 )}
               </div>
             </div>
+
+            {canDelete && (isMaster || canGoals) && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmZeroOpen(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                    Limpar Base / Zerar Dados
+                  </button>
+
+                  {isMaster && (
+                    !confirmReset ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReset(true)}
+                        className="text-xs font-medium text-slate-600 hover:underline cursor-pointer"
+                      >
+                        Restaurar dados iniciais (Julho a Novembro/2026)
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs">
+                        <span className="text-slate-700">Restaurar dados de Jul–Nov 2026?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fresh = resetDatabaseToSeed(db.id);
+                            onUpdateDb(fresh, 'Base restaurada para a série completa de Julho a Novembro/2026.');
+                            onAuditAction?.(
+                              'RECORD_UPDATED',
+                              'unidade_base_completa',
+                              db.id,
+                              `Restauração da série inicial de Jul–Nov/2026 na unidade ${db.unidade.nome}.`
+                            );
+                            setConfirmReset(false);
+                          }}
+                          className="rounded bg-[#0F4C5C] px-2.5 py-1 font-semibold text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReset(false)}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-slate-700 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
@@ -3446,15 +3731,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                disabled={isSyncingCloud}
-                onClick={() => void onPublishCurrentToCloud()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
-              >
-                <CloudUpload className="h-3.5 w-3.5" />
-                {isSyncingCloud ? 'Sincronizando...' : 'Enviar Base Atual para a Nuvem'}
-              </button>
+              {isMaster && (
+                <button
+                  type="button"
+                  disabled={isSyncingCloud}
+                  onClick={() => void onPublishCurrentToCloud()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  {isSyncingCloud ? 'Sincronizando...' : 'Enviar Base Atual para a Nuvem'}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={isSyncingCloud}
@@ -3468,13 +3755,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs leading-relaxed text-slate-600">
               <p className="font-semibold text-slate-800">
-                Publicação no domínio hemeragestao.com.br (GitHub Pages)
+                Governança e Segurança de Dados
               </p>
               <p className="mt-1">
-                A leitura pública nas reuniões funciona imediatamente sem login. Para usar o botão{' '}
-                <strong>Entrar com Google</strong> da Área Administrativa no seu domínio próprio, adicione{' '}
-                <code className="font-mono text-slate-900">hemeragestao.com.br</code> uma única vez em{' '}
-                <em>Firebase Console &gt; Authentication &gt; Settings &gt; Authorized domains</em>.
+                Todas as gravações, importações, exportações e exclusões são validadas nas regras do Firebase Firestore e registradas com carimbo de data/hora na trilha de auditoria do portal.
               </p>
             </div>
           </div>

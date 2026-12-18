@@ -3,8 +3,12 @@ import {
   GoogleAuthProvider,
   User,
   getAuth,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
 } from 'firebase/auth';
 import {
   doc,
@@ -95,15 +99,20 @@ export async function checkIsAdminUser(user: User | null): Promise<boolean> {
   if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
     return true;
   }
-  const adminPath = `admins/${user.uid}`;
+  const portalPath = `portal_users/${user.uid}`;
   try {
-    const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    const snap = await getDoc(doc(db, 'portal_users', user.uid));
+    if (snap.exists()) {
+      const d = snap.data() as { role?: string; status?: string };
+      if (d.status === 'ativo' && d.role === 'master_admin') return true;
+    }
+    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+    return adminSnap.exists();
   } catch (error) {
     if (error instanceof Error && error.message.toLowerCase().includes('permission')) {
       return false;
     }
-    handleFirestoreError(error, OperationType.GET, adminPath);
+    handleFirestoreError(error, OperationType.GET, portalPath);
   }
 }
 
@@ -112,6 +121,24 @@ export async function signInAdminWithGoogle(): Promise<User> {
   return result.user;
 }
 
+export async function signInWithEmailPassword(email: string, password: string): Promise<User> {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return result.user;
+}
+
+export async function resendVerificationEmail(user: User): Promise<void> {
+  await sendEmailVerification(user);
+}
+
+export async function resetUserPassword(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function changeCurrentUserPassword(user: User, newPassword: string): Promise<void> {
+  await updatePassword(user, newPassword);
+}
+
 export async function signOutAdmin(): Promise<void> {
   await signOut(auth);
 }
+

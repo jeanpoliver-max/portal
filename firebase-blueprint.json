@@ -545,7 +545,7 @@
     },
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Registro de administradores autorizados a gerenciar a base de indicadores.",
+      "description": "Registro legado de administradores autorizados.",
       "type": "object",
       "properties": {
         "email": {
@@ -567,6 +567,162 @@
         }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "PortalUser": {
+      "title": "PortalUser",
+      "description": "Usuário autorizado do portal com papel RBAC, expiração, aceite LGPD, auditoria cadastral e matriz de permissões por unidade/projeto.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "cargo": { "type": "string", "maxLength": 120 },
+        "empresa": { "type": "string", "maxLength": 160 },
+        "setor_unidade": { "type": "string", "maxLength": 160 },
+        "role": {
+          "type": "string",
+          "enum": ["master_admin", "delegated_manager", "operator", "viewer"],
+          "maxLength": 30
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ativo", "inativo"],
+          "maxLength": 20
+        },
+        "can_register_users": { "type": "boolean" },
+        "unit_permissions": { "type": "object" },
+        "access_expires_at": { "type": "string", "format": "date-time" },
+        "must_change_password": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "created_by_nome": { "type": "string", "maxLength": 160 },
+        "inactivated_at": { "type": "string", "format": "date-time" },
+        "inactivated_by_uid": { "type": "string", "maxLength": 128 },
+        "inactivated_by_nome": { "type": "string", "maxLength": 160 },
+        "lgpd_accepted_at": { "type": "string", "format": "date-time" },
+        "lgpd_version": { "type": "string", "maxLength": 30 },
+        "last_login_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "nome",
+        "cargo",
+        "empresa",
+        "setor_unidade",
+        "role",
+        "status",
+        "can_register_users",
+        "unit_permissions",
+        "must_change_password",
+        "created_at",
+        "created_by_uid",
+        "created_by_nome",
+        "updated_at"
+      ]
+    },
+    "PortalInvite": {
+      "title": "PortalInvite",
+      "description": "Pré-cadastro pendente de vinculação ao UID do usuário no primeiro acesso.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "cargo": { "type": "string", "maxLength": 120 },
+        "empresa": { "type": "string", "maxLength": 160 },
+        "setor_unidade": { "type": "string", "maxLength": 160 },
+        "role": {
+          "type": "string",
+          "enum": ["master_admin", "delegated_manager", "operator", "viewer"],
+          "maxLength": 30
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ativo", "inativo"],
+          "maxLength": 20
+        },
+        "can_register_users": { "type": "boolean" },
+        "unit_permissions": { "type": "object" },
+        "access_expires_at": { "type": "string", "format": "date-time" },
+        "must_change_password": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "created_by_nome": { "type": "string", "maxLength": 160 }
+      },
+      "required": [
+        "id",
+        "email",
+        "nome",
+        "cargo",
+        "empresa",
+        "setor_unidade",
+        "role",
+        "status",
+        "can_register_users",
+        "unit_permissions",
+        "must_change_password",
+        "created_at",
+        "created_by_uid",
+        "created_by_nome"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Registro imutável append-only de auditoria e trilha de acesso do portal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "actor_uid": { "type": "string", "maxLength": 128 },
+        "actor_nome": { "type": "string", "maxLength": 160 },
+        "actor_email": { "type": "string", "maxLength": 120 },
+        "empresa": { "type": "string", "maxLength": 160 },
+        "setor_unidade": { "type": "string", "maxLength": 160 },
+        "event_type": {
+          "type": "string",
+          "enum": [
+            "LOGIN_SUCESSO",
+            "LOGIN_BLOQUEADO_EXPIRADO",
+            "LOGIN_BLOQUEADO_INATIVO",
+            "LOGOUT",
+            "PAGE_VIEW",
+            "USER_CREATED",
+            "USER_UPDATED",
+            "USER_INACTIVATED",
+            "PERMISSION_CHANGED",
+            "RECORD_CREATED",
+            "RECORD_UPDATED",
+            "RECORD_DELETED",
+            "FILE_UPLOAD",
+            "FILE_DOWNLOAD",
+            "LGPD_ACCEPTED"
+          ],
+          "maxLength": 40
+        },
+        "target_project_or_unit": { "type": "string", "maxLength": 160 },
+        "target_entity": { "type": "string", "maxLength": 80 },
+        "target_id": { "type": "string", "maxLength": 160 },
+        "action_summary": { "type": "string", "maxLength": 500 },
+        "route": { "type": "string", "maxLength": 200 },
+        "metadata": { "type": "object" }
+      },
+      "required": [
+        "id",
+        "timestamp",
+        "actor_uid",
+        "actor_nome",
+        "actor_email",
+        "empresa",
+        "setor_unidade",
+        "event_type",
+        "target_project_or_unit",
+        "target_entity",
+        "target_id",
+        "action_summary",
+        "route"
+      ]
     }
   },
   "firestore": {
@@ -608,7 +764,19 @@
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Usuários administradores autorizados."
+      "description": "Usuários administradores legados."
+    },
+    "/portal_users/{userId}": {
+      "schema": { "$ref": "#/entities/PortalUser" },
+      "description": "Cadastro master de usuários com papel RBAC, expiração e permissões por unidade."
+    },
+    "/portal_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/PortalInvite" },
+      "description": "Pré-cadastros pendentes de primeiro acesso por e-mail."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Trilha de auditoria append-only e imutável."
     }
   }
 }

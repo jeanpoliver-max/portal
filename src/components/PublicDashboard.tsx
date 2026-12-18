@@ -118,6 +118,8 @@ interface PublicDashboardProps {
   activeTopic: PublicTopicId;
   filters: FilterState;
   onRegisterPdfBuilder: (builder: () => PdfReportPayload) => void;
+  canDownload?: boolean;
+  onAuditDownload?: (targetEntity: string, targetId: string, summary: string) => void;
 }
 
 function StatusText({ status }: { status: 'acima_da_meta' | 'atencao' | 'critico' }) {
@@ -170,6 +172,8 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   activeTopic,
   filters,
   onRegisterPdfBuilder,
+  canDownload = true,
+  onAuditDownload,
 }) => {
   const chartSectionRef = useRef<HTMLDivElement | null>(null);
   const topicMeta = PUBLIC_TOPICS.find((t) => t.id === activeTopic) ?? PUBLIC_TOPICS[0];
@@ -1148,10 +1152,19 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   }, [viewModel.contratosFiltered, viewModel.supersededContractIds, contractFilterMode]);
 
   const handleDownloadContrato = async (contrato: ContratoUnidade) => {
+    if (!canDownload) {
+      setContractFeedback('Seu perfil não possui permissão de download nesta unidade.');
+      return;
+    }
     setContractFeedback(null);
     setDownloadingContractId(contrato.id);
     try {
       await downloadContractFile(unitId, contrato);
+      onAuditDownload?.(
+        'contrato_anexo',
+        contrato.id,
+        `Download do arquivo "${contrato.arquivo_nome || 'anexo'}" do contrato ${contrato.nome_fantasia}.`
+      );
     } catch (err) {
       setContractFeedback(
         err instanceof Error ? err.message : 'Não foi possível baixar o arquivo do contrato.'
@@ -1162,6 +1175,10 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   };
 
   const handleExportContractsPdf = async () => {
+    if (!canDownload) {
+      setContractFeedback('Seu perfil não possui permissão de download nesta unidade.');
+      return;
+    }
     setIsExportingContractsPdf(true);
     setContractFeedback(null);
     try {
@@ -1174,6 +1191,11 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         sazonalidades: db.sazonalidades,
         includeRenewedHistory: true,
       });
+      onAuditDownload?.(
+        'relatorio_contratos_pdf',
+        unitId,
+        `Exportação do Relatório PDF de Contratos da unidade ${db.unidade.nome}.`
+      );
     } catch {
       setContractFeedback('Não foi possível gerar o relatório PDF de contratos.');
     } finally {
@@ -1426,15 +1448,17 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                 ))}
               </div>
 
-              <button
-                type="button"
-                disabled={isExportingContractsPdf || viewModel.contratosFiltered.length === 0}
-                onClick={() => void handleExportContractsPdf()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                {isExportingContractsPdf ? 'Gerando PDF...' : 'Relatório de Contratos (PDF)'}
-              </button>
+              {canDownload && (
+                <button
+                  type="button"
+                  disabled={isExportingContractsPdf || viewModel.contratosFiltered.length === 0}
+                  onClick={() => void handleExportContractsPdf()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  {isExportingContractsPdf ? 'Gerando PDF...' : 'Relatório de Contratos (PDF)'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -1537,16 +1561,20 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
                           {c.arquivo_nome ? (
-                            <button
-                              type="button"
-                              disabled={downloadingContractId === c.id}
-                              onClick={() => void handleDownloadContrato(c)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#0F4C5C] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                              title={`${c.arquivo_nome} (${formatFileSizeBR(c.arquivo_tamanho)})`}
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              {downloadingContractId === c.id ? 'Baixando...' : 'Baixar'}
-                            </button>
+                            canDownload ? (
+                              <button
+                                type="button"
+                                disabled={downloadingContractId === c.id}
+                                onClick={() => void handleDownloadContrato(c)}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#0F4C5C] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                                title={`${c.arquivo_nome} (${formatFileSizeBR(c.arquivo_tamanho)})`}
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                {downloadingContractId === c.id ? 'Baixando...' : 'Baixar'}
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400">Download restrito</span>
+                            )
                           ) : (
                             <span className="text-xs text-slate-400">Sem anexo</span>
                           )}

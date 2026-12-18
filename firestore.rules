@@ -11,6 +11,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidUnitKey(k) {
+      return k == '*' || isValidId(k);
+    }
+
     function isValidDateStr(d) {
       return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
@@ -47,14 +51,248 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'jeanp.oliver@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+    function hasEmailToken() {
+      return isVerifiedUser() && ('email' in request.auth.token) && request.auth.token.email is string;
+    }
+
+    function myInviteId() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrappedMaster() {
+      return hasEmailToken()
+        && request.auth.token.email.lower() == 'jeanp.oliver@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/portal_users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/portal_users/$(request.auth.uid)).data;
+    }
+
+    function isUserNotExpired(u) {
+      return u.status == 'ativo'
+        && (u.access_expires_at == null || (u.access_expires_at is timestamp && u.access_expires_at > request.time));
+    }
+
+    function isMasterAdmin() {
+      return isBootstrappedMaster() || (
+        hasUserDoc()
+        && isUserNotExpired(currentUserData())
+        && currentUserData().role == 'master_admin'
       );
     }
 
-    // 3. Validadores de Entidade (Blueprints)
+    function isActivePortalUser() {
+      return isMasterAdmin() || (
+        hasUserDoc()
+        && isUserNotExpired(currentUserData())
+      );
+    }
+
+    function isDelegatedRegistrar() {
+      return isActivePortalUser()
+        && !isMasterAdmin()
+        && currentUserData().can_register_users == true;
+    }
+
+    function hasUnitPerm(unitId, permKey) {
+      return isMasterAdmin() || (
+        isActivePortalUser()
+        && ('unit_permissions' in currentUserData())
+        && currentUserData().unit_permissions is map
+        && (
+          (
+            (unitId in currentUserData().unit_permissions)
+            && currentUserData().unit_permissions[unitId] is map
+            && currentUserData().unit_permissions[unitId][permKey] == true
+          ) || (
+            ('*' in currentUserData().unit_permissions)
+            && currentUserData().unit_permissions['*'] is map
+            && currentUserData().unit_permissions['*'][permKey] == true
+          )
+        )
+      );
+    }
+
+    // 3. Validadores de RBAC e Auditoria
+    function isValidUnitPermissionFlags(f) {
+      return f is map
+        && f.keys().hasAll([
+          'can_view',
+          'can_create_edit_goals',
+          'can_manage_contracts',
+          'can_download',
+          'can_upload',
+          'can_delete'
+        ])
+        && f.keys().hasOnly([
+          'can_view',
+          'can_create_edit_goals',
+          'can_manage_contracts',
+          'can_download',
+          'can_upload',
+          'can_delete'
+        ])
+        && f.can_view is bool
+        && f.can_create_edit_goals is bool
+        && f.can_manage_contracts is bool
+        && f.can_download is bool
+        && f.can_upload is bool
+        && f.can_delete is bool;
+    }
+
+    function isValidUnitPermEntryAt(m, idx) {
+      return idx >= m.keys().size() || (
+        isValidUnitKey(m.keys()[idx]) && isValidUnitPermissionFlags(m[m.keys()[idx]])
+      );
+    }
+
+    function isValidUnitPermissionsMap(m) {
+      return m is map
+        && m.keys().size() <= 15
+        && isValidUnitPermEntryAt(m, 0)
+        && isValidUnitPermEntryAt(m, 1)
+        && isValidUnitPermEntryAt(m, 2)
+        && isValidUnitPermEntryAt(m, 3)
+        && isValidUnitPermEntryAt(m, 4)
+        && isValidUnitPermEntryAt(m, 5)
+        && isValidUnitPermEntryAt(m, 6)
+        && isValidUnitPermEntryAt(m, 7)
+        && isValidUnitPermEntryAt(m, 8)
+        && isValidUnitPermEntryAt(m, 9);
+    }
+
+    function permFlagsSubset(child, parent) {
+      return (!child.can_view || parent.can_view)
+        && (!child.can_create_edit_goals || parent.can_create_edit_goals)
+        && (!child.can_manage_contracts || parent.can_manage_contracts)
+        && (!child.can_download || parent.can_download)
+        && (!child.can_upload || parent.can_upload)
+        && (!child.can_delete || parent.can_delete);
+    }
+
+    function isDelegatedPermEntrySubset(childMap, idx, parentMap) {
+      return idx >= childMap.keys().size() || (
+        (
+          (childMap.keys()[idx] in parentMap)
+          && permFlagsSubset(childMap[childMap.keys()[idx]], parentMap[childMap.keys()[idx]])
+        ) || (
+          ('*' in parentMap)
+          && permFlagsSubset(childMap[childMap.keys()[idx]], parentMap['*'])
+        )
+      );
+    }
+
+    function isDelegatedPermsAllowed(childMap, parentMap) {
+      return childMap is map
+        && parentMap is map
+        && childMap.keys().size() >= 1
+        && childMap.keys().size() <= 5
+        && isDelegatedPermEntrySubset(childMap, 0, parentMap)
+        && isDelegatedPermEntrySubset(childMap, 1, parentMap)
+        && isDelegatedPermEntrySubset(childMap, 2, parentMap)
+        && isDelegatedPermEntrySubset(childMap, 3, parentMap)
+        && isDelegatedPermEntrySubset(childMap, 4, parentMap);
+    }
+
+    function isValidPortalRole(r) {
+      return r is string && r.size() <= 30 && r in [
+        'master_admin',
+        'delegated_manager',
+        'operator',
+        'viewer'
+      ];
+    }
+
+    function isValidPortalStatus(s) {
+      return s is string && s.size() <= 20 && s in ['ativo', 'inativo'];
+    }
+
+    function isValidPortalUser(data, docId) {
+      return isValidId(data.uid) && data.uid == docId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 160
+        && data.cargo is string && data.cargo.size() <= 120
+        && data.empresa is string && data.empresa.size() <= 160
+        && data.setor_unidade is string && data.setor_unidade.size() <= 160
+        && isValidPortalRole(data.role)
+        && isValidPortalStatus(data.status)
+        && data.can_register_users is bool
+        && isValidUnitPermissionsMap(data.unit_permissions)
+        && (data.access_expires_at == null || data.access_expires_at is timestamp)
+        && data.must_change_password is bool
+        && data.created_at is timestamp
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && (data.inactivated_at == null || data.inactivated_at is timestamp)
+        && (data.inactivated_by_uid == null || isValidId(data.inactivated_by_uid))
+        && (data.inactivated_by_nome == null || (data.inactivated_by_nome is string && data.inactivated_by_nome.size() <= 160))
+        && (data.lgpd_accepted_at == null || data.lgpd_accepted_at is timestamp)
+        && (data.lgpd_version == null || (data.lgpd_version is string && data.lgpd_version.size() <= 30))
+        && (data.last_login_at == null || data.last_login_at is timestamp)
+        && data.updated_at is timestamp;
+    }
+
+    function isValidPortalInvite(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 160
+        && data.cargo is string && data.cargo.size() <= 120
+        && data.empresa is string && data.empresa.size() <= 160
+        && data.setor_unidade is string && data.setor_unidade.size() <= 160
+        && isValidPortalRole(data.role)
+        && isValidPortalStatus(data.status)
+        && data.can_register_users is bool
+        && isValidUnitPermissionsMap(data.unit_permissions)
+        && (data.access_expires_at == null || data.access_expires_at is timestamp)
+        && data.must_change_password is bool
+        && data.created_at is timestamp
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160;
+    }
+
+    function isValidAuditEventType(e) {
+      return e is string && e.size() <= 40 && e in [
+        'LOGIN_SUCESSO',
+        'LOGIN_BLOQUEADO_EXPIRADO',
+        'LOGIN_BLOQUEADO_INATIVO',
+        'LOGOUT',
+        'PAGE_VIEW',
+        'USER_CREATED',
+        'USER_UPDATED',
+        'USER_INACTIVATED',
+        'PERMISSION_CHANGED',
+        'RECORD_CREATED',
+        'RECORD_UPDATED',
+        'RECORD_DELETED',
+        'FILE_UPLOAD',
+        'FILE_DOWNLOAD',
+        'LGPD_ACCEPTED'
+      ];
+    }
+
+    function isValidAuditLog(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.timestamp is timestamp
+        && isValidId(data.actor_uid)
+        && data.actor_nome is string && data.actor_nome.size() >= 1 && data.actor_nome.size() <= 160
+        && data.actor_email is string && data.actor_email.size() <= 120
+        && data.empresa is string && data.empresa.size() <= 160
+        && data.setor_unidade is string && data.setor_unidade.size() <= 160
+        && isValidAuditEventType(data.event_type)
+        && data.target_project_or_unit is string && data.target_project_or_unit.size() <= 160
+        && data.target_entity is string && data.target_entity.size() <= 80
+        && data.target_id is string && data.target_id.size() <= 160
+        && data.action_summary is string && data.action_summary.size() >= 1 && data.action_summary.size() <= 500
+        && data.route is string && data.route.size() <= 200
+        && (!('metadata' in data) || (data.metadata is map && data.metadata.keys().size() <= 12));
+    }
+
+    // 4. Validadores de Entidade de Negócio (Blueprints)
     function isValidUnidadeMeta(u) {
       return u is map
         && u.keys().hasAll(['nome', 'gestora', 'municipio', 'competencia_destaque'])
@@ -274,11 +512,15 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // 4. Estrutura Multi-Unidades (/unidades/{unidadeId} + subcoleções)
+    // 5. Estrutura Multi-Unidades (/unidades/{unidadeId} + subcoleções) - Acesso estrito RBAC
     match /unidades/{unidadeId} {
-      allow get: if isValidId(unidadeId) && (resource == null || existing().publico == true || isAdmin());
-      allow list: if existing().publico == true || isAdmin();
-      allow create: if isAdmin() && isValidId(unidadeId)
+      allow get: if isValidId(unidadeId) && (isMasterAdmin() || hasUnitPerm(unidadeId, 'can_view'));
+      allow list: if isMasterAdmin() || (
+        isActivePortalUser()
+        && existing().publico == true
+        && hasUnitPerm(existing().id, 'can_view')
+      );
+      allow create: if isMasterAdmin() && isValidId(unidadeId)
         && incoming().keys().hasAll(['id', 'unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
         && incoming().keys().hasOnly(['id', 'unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
         && isValidUnidadeDoc(incoming(), unidadeId)
@@ -286,14 +528,15 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(unidadeId)
+      allow update: if isValidId(unidadeId)
+        && hasUnitPerm(unidadeId, 'can_create_edit_goals')
         && isValidUnidadeDoc(incoming(), unidadeId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'updatedBy', 'updatedAt'])
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(unidadeId);
+      allow delete: if isMasterAdmin() && isValidId(unidadeId);
 
       function parentUnitExists() {
         return existsAfter(/databases/$(database)/documents/unidades/$(unidadeId))
@@ -301,9 +544,10 @@ service cloud.firestore {
       }
 
       match /sazonalidades/{sazId} {
-        allow get: if isValidId(unidadeId) && isValidId(sazId) && (resource == null || existing().publico == true || isAdmin());
-        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
-        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(sazId)
+        allow get: if isValidId(unidadeId) && isValidId(sazId) && hasUnitPerm(unidadeId, 'can_view');
+        allow list: if isValidId(unidadeId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_view');
+        allow create: if isValidId(unidadeId) && isValidId(sazId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && incoming().keys().hasAll(['id', 'nome', 'data_inicio', 'data_fim', 'descricao', 'cor_destaque', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'nome', 'data_inicio', 'data_fim', 'descricao', 'cor_destaque', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidSazonalidade(incoming(), sazId)
@@ -311,20 +555,22 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(sazId)
+        allow update: if isValidId(unidadeId) && isValidId(sazId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && isValidSazonalidade(incoming(), sazId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'data_inicio', 'data_fim', 'descricao', 'cor_destaque', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(sazId);
+        allow delete: if isValidId(unidadeId) && isValidId(sazId) && hasUnitPerm(unidadeId, 'can_delete');
       }
 
       match /indicadores_meta/{indId} {
-        allow get: if isValidId(unidadeId) && isValidId(indId) && (resource == null || existing().publico == true || isAdmin());
-        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
-        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(indId)
+        allow get: if isValidId(unidadeId) && isValidId(indId) && hasUnitPerm(unidadeId, 'can_view');
+        allow list: if isValidId(unidadeId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_view');
+        allow create: if isValidId(unidadeId) && isValidId(indId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && incoming().keys().hasAll(['id', 'data_referencia', 'modulo', 'nome', 'categoria', 'valor_realizado', 'meta', 'unidade', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'data_referencia', 'modulo', 'nome', 'categoria', 'valor_realizado', 'meta', 'unidade', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidIndicadorMeta(incoming(), indId)
@@ -332,20 +578,22 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(indId)
+        allow update: if isValidId(unidadeId) && isValidId(indId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && isValidIndicadorMeta(incoming(), indId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'modulo', 'nome', 'categoria', 'valor_realizado', 'meta', 'unidade', 'observacao', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(indId);
+        allow delete: if isValidId(unidadeId) && isValidId(indId) && hasUnitPerm(unidadeId, 'can_delete');
       }
 
       match /producao_especialidades/{espId} {
-        allow get: if isValidId(unidadeId) && isValidId(espId) && (resource == null || existing().publico == true || isAdmin());
-        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
-        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(espId)
+        allow get: if isValidId(unidadeId) && isValidId(espId) && hasUnitPerm(unidadeId, 'can_view');
+        allow list: if isValidId(unidadeId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_view');
+        allow create: if isValidId(unidadeId) && isValidId(espId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && incoming().keys().hasAll(['id', 'data_referencia', 'tipo', 'servico', 'realizados', 'meta', 'vagas_ofertadas', 'agendados', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'data_referencia', 'tipo', 'servico', 'realizados', 'meta', 'vagas_ofertadas', 'agendados', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidProducaoEspecialidade(incoming(), espId)
@@ -353,20 +601,22 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(espId)
+        allow update: if isValidId(unidadeId) && isValidId(espId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && isValidProducaoEspecialidade(incoming(), espId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'tipo', 'servico', 'realizados', 'meta', 'vagas_ofertadas', 'agendados', 'observacao', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(espId);
+        allow delete: if isValidId(unidadeId) && isValidId(espId) && hasUnitPerm(unidadeId, 'can_delete');
       }
 
       match /producao_medica/{medId} {
-        allow get: if isValidId(unidadeId) && isValidId(medId) && (resource == null || existing().publico == true || isAdmin());
-        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
-        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(medId)
+        allow get: if isValidId(unidadeId) && isValidId(medId) && hasUnitPerm(unidadeId, 'can_view');
+        allow list: if isValidId(unidadeId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_view');
+        allow create: if isValidId(unidadeId) && isValidId(medId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && incoming().keys().hasAll(['id', 'data_referencia', 'especialidade', 'nome_profissional', 'quantidade_realizada', 'meta_referencia', 'detalhamento', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'data_referencia', 'especialidade', 'nome_profissional', 'quantidade_realizada', 'meta_referencia', 'detalhamento', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidProducaoMedica(incoming(), medId)
@@ -374,20 +624,22 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(medId)
+        allow update: if isValidId(unidadeId) && isValidId(medId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && isValidProducaoMedica(incoming(), medId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'especialidade', 'nome_profissional', 'quantidade_realizada', 'meta_referencia', 'detalhamento', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(medId);
+        allow delete: if isValidId(unidadeId) && isValidId(medId) && hasUnitPerm(unidadeId, 'can_delete');
       }
 
       match /ouvidoria/{ouvId} {
-        allow get: if isValidId(unidadeId) && isValidId(ouvId) && (resource == null || existing().publico == true || isAdmin());
-        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
-        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(ouvId)
+        allow get: if isValidId(unidadeId) && isValidId(ouvId) && hasUnitPerm(unidadeId, 'can_view');
+        allow list: if isValidId(unidadeId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_view');
+        allow create: if isValidId(unidadeId) && isValidId(ouvId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && incoming().keys().hasAll(['id', 'data_referencia', 'muito_satisfatorio', 'satisfatorio', 'regular', 'ruim', 'criticas_recorrentes', 'pontos_elogiados', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'data_referencia', 'muito_satisfatorio', 'satisfatorio', 'regular', 'ruim', 'criticas_recorrentes', 'pontos_elogiados', 'analise', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidOuvidoria(incoming(), ouvId)
@@ -395,20 +647,22 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(ouvId)
+        allow update: if isValidId(unidadeId) && isValidId(ouvId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && isValidOuvidoria(incoming(), ouvId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'muito_satisfatorio', 'satisfatorio', 'regular', 'ruim', 'criticas_recorrentes', 'pontos_elogiados', 'analise', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(ouvId);
+        allow delete: if isValidId(unidadeId) && isValidId(ouvId) && hasUnitPerm(unidadeId, 'can_delete');
       }
 
       match /alertas_encaminhamentos/{alertaId} {
-        allow get: if isValidId(unidadeId) && isValidId(alertaId) && (resource == null || existing().publico == true || isAdmin());
-        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
-        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(alertaId)
+        allow get: if isValidId(unidadeId) && isValidId(alertaId) && hasUnitPerm(unidadeId, 'can_view');
+        allow list: if isValidId(unidadeId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_view');
+        allow create: if isValidId(unidadeId) && isValidId(alertaId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && incoming().keys().hasAll(['id', 'data_referencia', 'prioridade', 'titulo', 'descricao', 'responsavel', 'status_deliberacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'data_referencia', 'prioridade', 'titulo', 'descricao', 'responsavel', 'status_deliberacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidAlerta(incoming(), alertaId)
@@ -416,20 +670,22 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(alertaId)
+        allow update: if isValidId(unidadeId) && isValidId(alertaId)
+          && hasUnitPerm(unidadeId, 'can_create_edit_goals')
           && isValidAlerta(incoming(), alertaId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['data_referencia', 'prioridade', 'titulo', 'descricao', 'responsavel', 'status_deliberacao', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(alertaId);
+        allow delete: if isValidId(unidadeId) && isValidId(alertaId) && hasUnitPerm(unidadeId, 'can_delete');
       }
 
       match /contratos/{contratoId} {
-        allow get: if isValidId(unidadeId) && isValidId(contratoId) && (resource == null || existing().publico == true || isAdmin());
-        allow list: if isValidId(unidadeId) && (existing().publico == true || isAdmin());
-        allow create: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId)
+        allow get: if isValidId(unidadeId) && isValidId(contratoId) && hasUnitPerm(unidadeId, 'can_view');
+        allow list: if isValidId(unidadeId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_view');
+        allow create: if isValidId(unidadeId) && isValidId(contratoId)
+          && hasUnitPerm(unidadeId, 'can_manage_contracts')
           && incoming().keys().hasAll(['id', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'ordem_renovacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidContrato(incoming(), contratoId)
@@ -437,14 +693,15 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow update: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId)
+        allow update: if isValidId(unidadeId) && isValidId(contratoId)
+          && hasUnitPerm(unidadeId, 'can_manage_contracts')
           && isValidContrato(incoming(), contratoId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && parentUnitExists();
-        allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId);
+        allow delete: if isValidId(unidadeId) && isValidId(contratoId) && hasUnitPerm(unidadeId, 'can_delete');
 
         function parentContractExists() {
           return existsAfter(/databases/$(database)/documents/unidades/$(unidadeId)/contratos/$(contratoId))
@@ -452,9 +709,10 @@ service cloud.firestore {
         }
 
         match /arquivo_partes/{parteId} {
-          allow get: if isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId) && (resource == null || existing().publico == true || isAdmin());
-          allow list: if isValidId(unidadeId) && isValidId(contratoId) && (existing().publico == true || isAdmin());
-          allow create: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId)
+          allow get: if isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId) && hasUnitPerm(unidadeId, 'can_download');
+          allow list: if isValidId(unidadeId) && isValidId(contratoId) && existing().publico == true && hasUnitPerm(unidadeId, 'can_download');
+          allow create: if isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId)
+            && hasUnitPerm(unidadeId, 'can_upload')
             && incoming().keys().hasAll(['id', 'ordem', 'conteudo', 'publico', 'createdBy', 'createdAt'])
             && incoming().keys().hasOnly(['id', 'ordem', 'conteudo', 'publico', 'createdBy', 'createdAt'])
             && isValidContratoArquivoParte(incoming(), parteId)
@@ -462,25 +720,317 @@ service cloud.firestore {
             && incoming().createdAt == request.time
             && parentContractExists();
           allow update: if false;
-          allow delete: if isAdmin() && isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId);
+          allow delete: if isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId) && hasUnitPerm(unidadeId, 'can_delete');
         }
       }
     }
 
-    // 5. Administradores (PII isolado)
+    // 6. Cadastro Master de Acesso (/portal_users e /portal_invites)
+    match /portal_users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isMasterAdmin() ||
+        (isDelegatedRegistrar() && existing().role != 'master_admin')
+      );
+      allow list: if isMasterAdmin() || (
+        isDelegatedRegistrar() && existing().role != 'master_admin'
+      );
+      allow create: if isValidId(userId)
+        && incoming().keys().hasAll([
+          'uid',
+          'email',
+          'nome',
+          'cargo',
+          'empresa',
+          'setor_unidade',
+          'role',
+          'status',
+          'can_register_users',
+          'unit_permissions',
+          'access_expires_at',
+          'must_change_password',
+          'created_at',
+          'created_by_uid',
+          'created_by_nome',
+          'inactivated_at',
+          'inactivated_by_uid',
+          'inactivated_by_nome',
+          'lgpd_accepted_at',
+          'lgpd_version',
+          'last_login_at',
+          'updated_at'
+        ])
+        && incoming().keys().hasOnly([
+          'uid',
+          'email',
+          'nome',
+          'cargo',
+          'empresa',
+          'setor_unidade',
+          'role',
+          'status',
+          'can_register_users',
+          'unit_permissions',
+          'access_expires_at',
+          'must_change_password',
+          'created_at',
+          'created_by_uid',
+          'created_by_nome',
+          'inactivated_at',
+          'inactivated_by_uid',
+          'inactivated_by_nome',
+          'lgpd_accepted_at',
+          'lgpd_version',
+          'last_login_at',
+          'updated_at'
+        ])
+        && isValidPortalUser(incoming(), userId)
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && (
+          isMasterAdmin()
+          || (
+            isBootstrappedMaster()
+            && userId == request.auth.uid
+            && incoming().role == 'master_admin'
+            && incoming().status == 'ativo'
+            && incoming().access_expires_at == null
+            && incoming().can_register_users == true
+          )
+          || (
+            hasEmailToken()
+            && userId == request.auth.uid
+            && exists(/databases/$(database)/documents/portal_invites/$(myInviteId()))
+            && incoming().email == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.email
+            && incoming().nome == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.nome
+            && incoming().cargo == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.cargo
+            && incoming().empresa == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.empresa
+            && incoming().setor_unidade == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.setor_unidade
+            && incoming().role == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.role
+            && incoming().status == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.status
+            && incoming().can_register_users == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.can_register_users
+            && incoming().unit_permissions == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.unit_permissions
+            && incoming().access_expires_at == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.access_expires_at
+            && incoming().must_change_password == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.must_change_password
+            && incoming().created_by_uid == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.created_by_uid
+            && incoming().created_by_nome == get(/databases/$(database)/documents/portal_invites/$(myInviteId())).data.created_by_nome
+            && incoming().lgpd_accepted_at == null
+            && incoming().lgpd_version == null
+            && incoming().inactivated_at == null
+            && incoming().inactivated_by_uid == null
+            && incoming().inactivated_by_nome == null
+          )
+        );
+      allow update: if isValidId(userId)
+        && isValidPortalUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().created_at == existing().created_at
+        && incoming().created_by_uid == existing().created_by_uid
+        && incoming().created_by_nome == existing().created_by_nome
+        && incoming().updated_at == request.time
+        && (
+          (
+            isMasterAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'email',
+              'nome',
+              'cargo',
+              'empresa',
+              'setor_unidade',
+              'role',
+              'status',
+              'can_register_users',
+              'unit_permissions',
+              'access_expires_at',
+              'must_change_password',
+              'inactivated_at',
+              'inactivated_by_uid',
+              'inactivated_by_nome',
+              'updated_at'
+            ])
+            && (userId != request.auth.uid || (
+              incoming().role == 'master_admin'
+              && incoming().status == 'ativo'
+              && incoming().access_expires_at == null
+            ))
+          )
+          || (
+            isActivePortalUser()
+            && request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lgpd_accepted_at',
+              'lgpd_version',
+              'must_change_password',
+              'last_login_at',
+              'updated_at'
+            ])
+            && incoming().email == existing().email
+            && incoming().nome == existing().nome
+            && incoming().cargo == existing().cargo
+            && incoming().empresa == existing().empresa
+            && incoming().setor_unidade == existing().setor_unidade
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().can_register_users == existing().can_register_users
+            && incoming().unit_permissions == existing().unit_permissions
+            && incoming().access_expires_at == existing().access_expires_at
+            && incoming().inactivated_at == existing().inactivated_at
+            && incoming().inactivated_by_uid == existing().inactivated_by_uid
+            && incoming().inactivated_by_nome == existing().inactivated_by_nome
+            && (
+              incoming().must_change_password == existing().must_change_password ||
+              incoming().must_change_password == false
+            )
+          )
+        );
+      allow delete: if isMasterAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /portal_invites/{inviteId} {
+      allow get: if isVerifiedUser() && isValidId(inviteId) && (
+        isMasterAdmin() ||
+        isDelegatedRegistrar() ||
+        (hasEmailToken() && inviteId == myInviteId())
+      );
+      allow list: if isMasterAdmin() || (
+        isDelegatedRegistrar() && existing().role != 'master_admin'
+      );
+      allow create: if isValidId(inviteId)
+        && incoming().keys().hasAll([
+          'id',
+          'email',
+          'nome',
+          'cargo',
+          'empresa',
+          'setor_unidade',
+          'role',
+          'status',
+          'can_register_users',
+          'unit_permissions',
+          'access_expires_at',
+          'must_change_password',
+          'created_at',
+          'created_by_uid',
+          'created_by_nome'
+        ])
+        && incoming().keys().hasOnly([
+          'id',
+          'email',
+          'nome',
+          'cargo',
+          'empresa',
+          'setor_unidade',
+          'role',
+          'status',
+          'can_register_users',
+          'unit_permissions',
+          'access_expires_at',
+          'must_change_password',
+          'created_at',
+          'created_by_uid',
+          'created_by_nome'
+        ])
+        && isValidPortalInvite(incoming(), inviteId)
+        && incoming().created_at == request.time
+        && incoming().created_by_uid == request.auth.uid
+        && (
+          isMasterAdmin() || (
+            isDelegatedRegistrar()
+            && incoming().role in ['operator', 'viewer']
+            && incoming().can_register_users == false
+            && incoming().status == 'ativo'
+            && (
+              currentUserData().access_expires_at == null ||
+              (incoming().access_expires_at != null && incoming().access_expires_at <= currentUserData().access_expires_at)
+            )
+            && isDelegatedPermsAllowed(incoming().unit_permissions, currentUserData().unit_permissions)
+          )
+        );
+      allow update: if isMasterAdmin()
+        && isValidId(inviteId)
+        && isValidPortalInvite(incoming(), inviteId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nome',
+          'cargo',
+          'empresa',
+          'setor_unidade',
+          'role',
+          'status',
+          'can_register_users',
+          'unit_permissions',
+          'access_expires_at',
+          'must_change_password'
+        ])
+        && incoming().created_at == existing().created_at
+        && incoming().created_by_uid == existing().created_by_uid
+        && incoming().created_by_nome == existing().created_by_nome
+        && incoming().email == existing().email;
+      allow delete: if isValidId(inviteId) && (
+        isMasterAdmin() || (
+          hasEmailToken()
+          && inviteId == myInviteId()
+          && existsAfter(/databases/$(database)/documents/portal_users/$(request.auth.uid))
+        )
+      );
+    }
+
+    // 7. Logs de Auditoria Imutáveis (Append-Only)
+    match /audit_logs/{logId} {
+      allow get: if isMasterAdmin() && isValidId(logId);
+      allow list: if isMasterAdmin() && existing().actor_uid is string;
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && incoming().keys().hasAll([
+          'id',
+          'timestamp',
+          'actor_uid',
+          'actor_nome',
+          'actor_email',
+          'empresa',
+          'setor_unidade',
+          'event_type',
+          'target_project_or_unit',
+          'target_entity',
+          'target_id',
+          'action_summary',
+          'route'
+        ])
+        && incoming().keys().hasOnly([
+          'id',
+          'timestamp',
+          'actor_uid',
+          'actor_nome',
+          'actor_email',
+          'empresa',
+          'setor_unidade',
+          'event_type',
+          'target_project_or_unit',
+          'target_entity',
+          'target_id',
+          'action_summary',
+          'route',
+          'metadata'
+        ])
+        && isValidAuditLog(incoming(), logId)
+        && incoming().actor_uid == request.auth.uid
+        && incoming().timestamp == request.time;
+      allow update, delete: if false;
+    }
+
+    // 8. Legado de Administradores (compatibilidade retroativa)
     match /admins/{adminId} {
-      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(adminId)
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isMasterAdmin());
+      allow list: if isMasterAdmin() && existing().role == 'admin';
+      allow create: if isMasterAdmin() && isValidId(adminId)
         && incoming().keys().hasAll(['email', 'role', 'createdAt'])
         && incoming().keys().hasOnly(['email', 'nome', 'role', 'createdAt'])
         && isValidAdminUser(incoming())
         && incoming().createdAt == request.time;
-      allow update: if isAdmin() && isValidId(adminId)
+      allow update: if isMasterAdmin() && isValidId(adminId)
         && isValidAdminUser(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nome', 'role'])
         && incoming().createdAt == existing().createdAt;
-      allow delete: if isAdmin() && isValidId(adminId) && request.auth.uid != adminId;
+      allow delete: if isMasterAdmin() && isValidId(adminId) && request.auth.uid != adminId;
     }
   }
 }

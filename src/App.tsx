@@ -7,28 +7,45 @@ import {
   CalendarClock,
   FileText,
   GraduationCap,
+  KeyRound,
   LayoutDashboard,
-  Lock,
+  LogOut,
   Menu,
   MessageSquareHeart,
   RefreshCw,
   ShieldCheck,
   Stethoscope,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
-import { AdminPasswordModal } from './components/AdminPasswordModal';
 import { FilterBar } from './components/FilterBar';
+import { LgpdPage } from './components/LgpdPage';
+import { LoginScreen } from './components/LoginScreen';
+import { MasterAccessPanel } from './components/MasterAccessPanel';
 import { PUBLIC_TOPICS, PublicDashboard } from './components/PublicDashboard';
 import { UnitSelectorView } from './components/UnitSelectorView';
-import { auth, checkIsAdminUser, signOutAdmin } from './firebase';
+import { auth, signOutAdmin } from './firebase';
+import {
+  LGPD_CURRENT_VERSION,
+  recordAuditEvent,
+} from './services/auditLogs';
 import {
   deleteUnitFromCloud,
   loadAllUnitsFromCloud,
   publishAllUnitsToCloud,
   syncUnitDiffToCloud,
 } from './services/firestoreSync';
+import {
+  ROLE_LABELS,
+  acceptLgpdTerms,
+  canUserOpenAdminArea,
+  clearMustChangePasswordFlag,
+  getEffectiveUnitPermissions,
+  isPortalUserActiveAndValid,
+  resolvePortalSession,
+} from './services/rbac';
 import {
   DEFAULT_UNIT_ID,
   loadMultiUnitStore,
@@ -37,10 +54,12 @@ import {
 } from './services/storage';
 import {
   AdminSectionId,
+  AuditEventType,
   DashboardDatabase,
   DashboardUnitDatabase,
   FilterState,
   MultiUnitStore,
+  PortalUser,
   PublicTopicId,
 } from './types/dashboard';
 import { deriveTemporalFields } from './utils/temporal';
@@ -66,6 +85,17 @@ const TOPIC_ICONS: Record<PublicTopicId, React.ComponentType<{ className?: strin
   contratos: FileText,
 };
 
+function isLgpdUrl(): boolean {
+  try {
+    const path = window.location.pathname.toLowerCase();
+    const search = window.location.search.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    return path.endsWith('/lgpd') || search.includes('rota=lgpd') || hash.includes('lgpd');
+  } catch {
+    return false;
+  }
+}
+
 function readUnitFromUrl(): string | null {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -86,38 +116,39 @@ function updateUrlUnitParam(unitId: string | null): void {
     }
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   } catch {
-    // Ignore history errors in restricted sandboxes
+    // Ignorar restrições de sandbox
   }
 }
 
 export default function App() {
-  const [store, setStore] = useState<MultiUnitStore>(() => loadMultiUnitStore());
-  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(() => {
-    const fromUrl = readUnitFromUrl();
-    if (!fromUrl) return null;
-    const initial = loadMultiUnitStore();
-    return initial.units.some((u) => u.id === fromUrl) ? fromUrl : null;
+  const [store, setStore] = useState<MultiUnitStore>({
+    version: 2,
+    units: [],
   });
-  const [adminUnitId, setAdminUnitId] = useState<string>(
-    () => readUnitFromUrl() || loadMultiUnitStore().units[0]?.id || DEFAULT_UNIT_ID
-  );
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [adminUnitId, setAdminUnitId] = useState<string>(DEFAULT_UNIT_ID);
   const [adminInitialTab, setAdminInitialTab] =
     useState<AdminSectionId>('indicadores_meta');
 
   const [cloudInitialized, setCloudInitialized] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
 
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [portalUser, setPortalUser] = useState<PortalUser | null>(null);
+  const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
+  const [pendingEmailVerifyUser, setPendingEmailVerifyUser] = useState<User | null>(null);
+  const [showLgpdRoute, setShowLgpdRoute] = useState<boolean>(() => isLgpdUrl());
+
+  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access'>('portal');
+  const [masterInitialSubTab, setMasterInitialSubTab] = useState<'usuarios' | 'auditoria'>(
+    'usuarios'
+  );
   const [activeTopic, setActiveTopic] = useState<PublicTopicId>('resumo_executivo');
   const [filters, setFilters] = useState<FilterState>({
     ...DEFAULT_FILTERS,
     ano: 2026,
   });
-  const [mode, setMode] = useState<'public' | 'admin'>('public');
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [pendingAdminTab, setPendingAdminTab] =
-    useState<AdminSectionId>('indicadores_meta');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -125,47 +156,103 @@ export default function App() {
   const pdfBuilderRef = useRef<(() => PdfReportPayload) | null>(null);
   const storeRef = useRef(store);
   storeRef.current = store;
+  const lastLoggedPageRef = useRef<string>('');
+  const portalUserRef = useRef<PortalUser | null>(null);
+  portalUserRef.current = portalUser;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((current) => (current === msg ? null : current));
-    }, 3800);
+    }, 4000);
   }, []);
 
-  const refreshFromCloud = useCallback(
-    async (notify = false) => {
+  const navigateToLgpd = useCallback(() => {
+    setShowLgpdRoute(true);
+    try {
+      const url = new URL(window.location.href);
+      if (!url.pathname.toLowerCase().endsWith('/lgpd')) {
+        url.searchParams.set('rota', 'lgpd');
+        window.history.pushState({}, '', `${url.pathname}${url.search}`);
+      }
+    } catch {
+      // Ignore sandbox history errors
+    }
+  }, []);
+
+  const exitLgpdRoute = useCallback(() => {
+    setShowLgpdRoute(false);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('rota');
+      const cleanPath = url.pathname.toLowerCase().endsWith('/lgpd')
+        ? url.pathname.slice(0, -5) || '/'
+        : url.pathname;
+      window.history.replaceState({}, '', `${cleanPath}${url.search}`);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setShowLgpdRoute(isLgpdUrl());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const refreshUnitsForUser = useCallback(
+    async (userObj: PortalUser, notify = false) => {
+      if (!isPortalUserActiveAndValid(userObj)) {
+        setStore({ version: 2, units: [] });
+        return;
+      }
       setIsSyncingCloud(true);
       try {
-        const res = await loadAllUnitsFromCloud();
+        const res = await loadAllUnitsFromCloud(userObj);
         setCloudInitialized(res.initialized);
+
+        let loadedUnits: DashboardUnitDatabase[] = [];
         if (res.initialized && res.units.length > 0) {
-          const nextStore: MultiUnitStore = {
-            version: storeRef.current.version,
-            units: res.units,
-          };
-          setStore(nextStore);
-          saveMultiUnitStore(nextStore);
-
-          const urlUnit = readUnitFromUrl();
-          if (urlUnit && res.units.some((u) => u.id === urlUnit)) {
-            setSelectedUnitId(urlUnit);
-            setAdminUnitId(urlUnit);
-          } else if (
-            selectedUnitId &&
-            !res.units.some((u) => u.id === selectedUnitId)
-          ) {
-            setSelectedUnitId(null);
-            updateUrlUnitParam(null);
+          loadedUnits = res.units.filter(
+            (u) => getEffectiveUnitPermissions(userObj, u.id).can_view
+          );
+          if (userObj.role === 'master_admin') {
+            saveMultiUnitStore({ version: 2, units: res.units });
           }
+        } else if (!res.initialized && userObj.role === 'master_admin') {
+          loadedUnits = loadMultiUnitStore().units;
+        }
 
-          if (!res.units.some((u) => u.id === adminUnitId)) {
-            setAdminUnitId(res.units[0].id);
-          }
+        const nextStore: MultiUnitStore = {
+          version: storeRef.current.version,
+          units: loadedUnits,
+        };
+        setStore(nextStore);
 
-          if (notify) showToast('Unidades e dados atualizados da nuvem.');
-        } else if (notify) {
-          showToast('Base em nuvem ainda não inicializada; exibindo dados locais.');
+        const urlUnit = readUnitFromUrl();
+        if (urlUnit && loadedUnits.some((u) => u.id === urlUnit)) {
+          setSelectedUnitId(urlUnit);
+          setAdminUnitId(urlUnit);
+        } else if (loadedUnits.length > 0) {
+          setAdminUnitId((prev) =>
+            loadedUnits.some((u) => u.id === prev) ? prev : loadedUnits[0].id
+          );
+          setSelectedUnitId((prev) =>
+            prev && loadedUnits.some((u) => u.id === prev) ? prev : null
+          );
+        } else {
+          setSelectedUnitId(null);
+          updateUrlUnitParam(null);
+        }
+
+        if (notify) {
+          showToast(
+            res.initialized
+              ? 'Unidades autorizadas atualizadas da nuvem.'
+              : 'Base inicial pronta para publicação em nuvem.'
+          );
         }
       } catch (err) {
         if (notify) {
@@ -173,71 +260,275 @@ export default function App() {
           showToast(
             msg.includes('Quota exceeded')
               ? 'Limite diário do Firestore atingido.'
-              : 'Não foi possível consultar a nuvem agora.'
+              : 'Não foi possível carregar as unidades da nuvem agora.'
           );
         }
       } finally {
         setIsSyncingCloud(false);
       }
     },
-    [adminUnitId, selectedUnitId, showToast]
+    [showToast]
   );
 
-  useEffect(() => {
-    void refreshFromCloud(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const authenticateUserSession = useCallback(
+    async (firebaseUser: User, recordAudit = true) => {
+      setAuthChecking(true);
+      setBlockedMessage(null);
+      setPendingEmailVerifyUser(null);
+      try {
+        const res = await resolvePortalSession(firebaseUser, recordAudit);
+        if (!res.ok) {
+          setPortalUser(null);
+          setStore({ version: 2, units: [] });
+          setSelectedUnitId(null);
+          setActiveView('portal');
+          if (res.reason === 'email_unverified') {
+            setPendingEmailVerifyUser(firebaseUser);
+          } else {
+            setBlockedMessage(res.message);
+          }
+          return;
+        }
+        setPortalUser(res.portalUser);
+        if (!res.portalUser.must_change_password) {
+          await refreshUnitsForUser(res.portalUser, false);
+        }
+      } catch {
+        setPortalUser(null);
+        setStore({ version: 2, units: [] });
+        setBlockedMessage(
+          'Não foi possível validar suas permissões de acesso agora. Verifique sua conexão e tente novamente.'
+        );
+      } finally {
+        setAuthChecking(false);
+      }
+    },
+    [refreshUnitsForUser]
+  );
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       if (!user) {
-        setIsAdminUnlocked(false);
+        setPortalUser(null);
+        setPendingEmailVerifyUser(null);
+        setStore({ version: 2, units: [] });
+        setSelectedUnitId(null);
+        setActiveView('portal');
+        lastLoggedPageRef.current = '';
+        setAuthChecking(false);
         return;
       }
-      void checkIsAdminUser(user).then((allowed) => {
-        setIsAdminUnlocked(allowed);
-        if (!allowed) {
-          setMode('public');
-        }
-      });
+      void authenticateUserSession(user, true);
     });
     return unsub;
+  }, [authenticateUserSession]);
+
+  // Verificação contínua de expiração de acesso em sessão aberta
+  const enforceActiveSessionOrLogout = useCallback((): boolean => {
+    const current = portalUserRef.current;
+    if (!current) return false;
+    if (!isPortalUserActiveAndValid(current)) {
+      const expiredNow = current.status === 'ativo';
+      void recordAuditEvent({
+        actor: current,
+        event_type: expiredNow ? 'LOGIN_BLOQUEADO_EXPIRADO' : 'LOGIN_BLOQUEADO_INATIVO',
+        target_project_or_unit: 'portal',
+        target_entity: 'auth_session',
+        target_id: current.uid,
+        action_summary: expiredNow
+          ? 'Sessão encerrada automaticamente por vencimento da data de expiração.'
+          : 'Sessão encerrada por usuário inativo.',
+      });
+      void signOutAdmin();
+      setPortalUser(null);
+      setStore({ version: 2, units: [] });
+      setSelectedUnitId(null);
+      setActiveView('portal');
+      setBlockedMessage(
+        expiredNow
+          ? 'O prazo de validade do seu acesso expirou durante a sessão. Solicite renovação ao Master Admin.'
+          : 'Seu cadastro foi inativado.'
+      );
+      return false;
+    }
+    return true;
   }, []);
 
-  const activePublicUnit: DashboardUnitDatabase = useMemo(() => {
-    return (
-      store.units.find((u) => u.id === selectedUnitId) ||
-      store.units[0]
+  useEffect(() => {
+    if (!portalUser || !portalUser.access_expires_at) return;
+    const timer = window.setInterval(() => {
+      enforceActiveSessionOrLogout();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [portalUser, enforceActiveSessionOrLogout]);
+
+  const handleLogout = useCallback(async () => {
+    if (portalUser) {
+      await recordAuditEvent({
+        actor: portalUser,
+        event_type: 'LOGOUT',
+        target_project_or_unit: selectedUnitId || 'portal',
+        target_entity: 'auth_session',
+        target_id: portalUser.uid,
+        action_summary: 'Logout realizado voluntariamente pelo usuário.',
+      });
+    }
+    await signOutAdmin();
+    setPortalUser(null);
+    setBlockedMessage(null);
+    setPendingEmailVerifyUser(null);
+    setStore({ version: 2, units: [] });
+    setSelectedUnitId(null);
+    setActiveView('portal');
+    lastLoggedPageRef.current = '';
+    updateUrlUnitParam(null);
+  }, [portalUser, selectedUnitId]);
+
+  const hasAcceptedCurrentLgpd = Boolean(
+    portalUser?.lgpd_accepted_at && portalUser?.lgpd_version === LGPD_CURRENT_VERSION
+  );
+
+  // Auditoria automática de visualização de página / módulo
+  useEffect(() => {
+    if (
+      !portalUser ||
+      !isPortalUserActiveAndValid(portalUser) ||
+      portalUser.must_change_password ||
+      !hasAcceptedCurrentLgpd
+    ) {
+      return;
+    }
+
+    const viewKey = showLgpdRoute
+      ? '/lgpd'
+      : activeView === 'master_access'
+      ? `/master-access/${masterInitialSubTab}`
+      : activeView === 'admin'
+      ? `/operacao/${adminUnitId}`
+      : selectedUnitId
+      ? `/unidade/${selectedUnitId}/${activeTopic}`
+      : '/unidades';
+
+    if (lastLoggedPageRef.current === viewKey) return;
+    lastLoggedPageRef.current = viewKey;
+
+    const unitObj = store.units.find(
+      (u) => u.id === (activeView === 'admin' ? adminUnitId : selectedUnitId)
     );
+    const targetUnitLabel = unitObj ? unitObj.unidade.nome : 'portal';
+
+    void recordAuditEvent({
+      actor: portalUser,
+      event_type: 'PAGE_VIEW',
+      target_project_or_unit: targetUnitLabel,
+      target_entity: showLgpdRoute
+        ? 'lgpd'
+        : activeView === 'master_access'
+        ? 'cadastro_master'
+        : activeView === 'admin'
+        ? 'operacao_unidade'
+        : selectedUnitId
+        ? `painel_${activeTopic}`
+        : 'seletor_unidades',
+      target_id: selectedUnitId || activeView,
+      action_summary: `Acesso à visualização ${viewKey}.`,
+      route: viewKey,
+    });
+  }, [
+    portalUser,
+    hasAcceptedCurrentLgpd,
+    showLgpdRoute,
+    activeView,
+    masterInitialSubTab,
+    adminUnitId,
+    selectedUnitId,
+    activeTopic,
+    store.units,
+  ]);
+
+  const activePublicUnit: DashboardUnitDatabase | undefined = useMemo(() => {
+    if (store.units.length === 0) return undefined;
+    return store.units.find((u) => u.id === selectedUnitId) || store.units[0];
   }, [selectedUnitId, store.units]);
 
-  const activeAdminUnit: DashboardUnitDatabase = useMemo(() => {
-    return (
-      store.units.find((u) => u.id === adminUnitId) ||
-      store.units[0]
-    );
+  const activeAdminUnit: DashboardUnitDatabase | undefined = useMemo(() => {
+    if (store.units.length === 0) return undefined;
+    return store.units.find((u) => u.id === adminUnitId) || store.units[0];
   }, [adminUnitId, store.units]);
 
+  const activePublicPermissions = useMemo(() => {
+    return getEffectiveUnitPermissions(portalUser, activePublicUnit?.id || '');
+  }, [portalUser, activePublicUnit?.id]);
+
+  const activeAdminPermissions = useMemo(() => {
+    return getEffectiveUnitPermissions(portalUser, activeAdminUnit?.id || '');
+  }, [portalUser, activeAdminUnit?.id]);
+
+  const canOpenAdminFromHeader = useMemo(() => {
+    const refUnitId = selectedUnitId || activeAdminUnit?.id;
+    return canUserOpenAdminArea(portalUser, refUnitId);
+  }, [portalUser, selectedUnitId, activeAdminUnit?.id]);
+
+  const canOpenMasterAccess = Boolean(
+    portalUser &&
+      isPortalUserActiveAndValid(portalUser) &&
+      (portalUser.role === 'master_admin' || portalUser.can_register_users)
+  );
+
+  const handleAuditAction = useCallback(
+    (
+      eventType: AuditEventType,
+      targetEntity: string,
+      targetId: string,
+      actionSummary: string,
+      metadata?: Record<string, string | number | boolean | null>
+    ) => {
+      if (!portalUser) return;
+      const targetUnit =
+        storeRef.current.units.find(
+          (u) => u.id === (activeView === 'admin' ? adminUnitId : selectedUnitId)
+        )?.unidade.nome || 'portal';
+
+      void recordAuditEvent({
+        actor: portalUser,
+        event_type: eventType,
+        target_project_or_unit: targetUnit,
+        target_entity: targetEntity,
+        target_id: targetId,
+        action_summary: actionSummary,
+        metadata,
+      });
+    },
+    [portalUser, activeView, adminUnitId, selectedUnitId]
+  );
+
   const handleSelectPublicUnit = (unitId: string) => {
+    if (!enforceActiveSessionOrLogout()) return;
+    const perms = getEffectiveUnitPermissions(portalUser, unitId);
+    if (!perms.can_view) {
+      showToast('Seu usuário não tem permissão de visualização nesta unidade.');
+      return;
+    }
     setSelectedUnitId(unitId);
     setAdminUnitId(unitId);
     updateUrlUnitParam(unitId);
     setActiveTopic('resumo_executivo');
     setFilters(DEFAULT_FILTERS);
-    setMode('public');
+    setActiveView('portal');
     setMobileNavOpen(false);
   };
 
   const handleBackToUnitSelector = () => {
     setSelectedUnitId(null);
     updateUrlUnitParam(null);
-    setMode('public');
+    setActiveView('portal');
     setMobileNavOpen(false);
   };
 
   const handleUpdateAdminUnitDb = useCallback(
     (nextRaw: DashboardDatabase, msg?: string) => {
+      if (!enforceActiveSessionOrLogout() || !portalUser || !activeAdminUnit) return;
       const targetId = activeAdminUnit.id;
       const prevUnit = storeRef.current.units.find((u) => u.id === targetId);
       const nextUnit = normalizeUnitDatabase({ ...nextRaw, id: targetId }, targetId);
@@ -247,13 +538,16 @@ export default function App() {
       const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
 
       setStore(nextStore);
-      saveMultiUnitStore(nextStore);
+      if (portalUser.role === 'master_admin') {
+        saveMultiUnitStore(nextStore);
+      }
 
-      if (authUser && isAdminUnlocked) {
+      if (authUser) {
         setIsSyncingCloud(true);
-        const syncPromise = !cloudInitialized
-          ? publishAllUnitsToCloud(nextUnits, authUser.uid)
-          : syncUnitDiffToCloud(prevUnit, nextUnit, authUser.uid, true);
+        const syncPromise =
+          !cloudInitialized && portalUser.role === 'master_admin'
+            ? publishAllUnitsToCloud(nextUnits, authUser.uid)
+            : syncUnitDiffToCloud(prevUnit, nextUnit, authUser.uid, cloudInitialized, portalUser);
 
         void syncPromise
           .then(() => {
@@ -264,23 +558,36 @@ export default function App() {
             const errMsg = err instanceof Error ? err.message : '';
             showToast(
               errMsg.includes('Quota exceeded')
-                ? 'Limite diário do Firestore atingido; alteração mantida localmente.'
-                : 'Alteração local salva, mas falhou ao gravar no Firestore.'
+                ? 'Limite diário do Firestore atingido; tente novamente mais tarde.'
+                : errMsg.includes('permission') || errMsg.includes('PERMISSION_DENIED')
+                ? 'Operação bloqueada pelas regras de segurança do servidor para o seu perfil.'
+                : 'Alteração registrada localmente, mas falhou ao gravar no Firestore.'
             );
           })
           .finally(() => {
             setIsSyncingCloud(false);
           });
-      } else if (msg) {
-        showToast(msg);
       }
     },
-    [activeAdminUnit.id, authUser, cloudInitialized, isAdminUnlocked, showToast]
+    [
+      activeAdminUnit,
+      authUser,
+      cloudInitialized,
+      enforceActiveSessionOrLogout,
+      portalUser,
+      showToast,
+    ]
   );
 
   const handleCreateOrSaveOtherUnit = useCallback(
     async (unitObj: DashboardUnitDatabase) => {
+      if (!enforceActiveSessionOrLogout() || !portalUser || !authUser) return;
       const exists = storeRef.current.units.some((u) => u.id === unitObj.id);
+      if (!exists && portalUser.role !== 'master_admin') {
+        showToast('Apenas o Master Admin pode criar novas unidades.');
+        return;
+      }
+
       const prevUnit = storeRef.current.units.find((u) => u.id === unitObj.id);
       const nextUnits = exists
         ? storeRef.current.units.map((u) => (u.id === unitObj.id ? unitObj : u))
@@ -288,37 +595,38 @@ export default function App() {
 
       const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
       setStore(nextStore);
-      saveMultiUnitStore(nextStore);
+      if (portalUser.role === 'master_admin') {
+        saveMultiUnitStore(nextStore);
+      }
       setAdminUnitId(unitObj.id);
 
-      if (authUser && isAdminUnlocked) {
-        setIsSyncingCloud(true);
-        try {
-          if (!cloudInitialized) {
-            await publishAllUnitsToCloud(nextUnits, authUser.uid);
-          } else {
-            await syncUnitDiffToCloud(prevUnit, unitObj, authUser.uid, true);
-          }
-          setCloudInitialized(true);
-          showToast(
-            exists
-              ? 'Unidade atualizada na nuvem.'
-              : 'Nova unidade criada e publicada na nuvem.'
-          );
-        } catch {
-          showToast('Unidade salva localmente, mas falhou ao gravar no Firestore.');
-        } finally {
-          setIsSyncingCloud(false);
+      setIsSyncingCloud(true);
+      try {
+        if (!cloudInitialized && portalUser.role === 'master_admin') {
+          await publishAllUnitsToCloud(nextUnits, authUser.uid);
+        } else {
+          await syncUnitDiffToCloud(prevUnit, unitObj, authUser.uid, cloudInitialized, portalUser);
         }
-      } else {
-        showToast(exists ? 'Unidade atualizada.' : 'Nova unidade criada.');
+        setCloudInitialized(true);
+        showToast(
+          exists
+            ? 'Unidade atualizada na nuvem.'
+            : 'Nova unidade criada e publicada na nuvem.'
+        );
+      } catch {
+        showToast('Falha ao gravar alterações da unidade no Firestore.');
+      } finally {
+        setIsSyncingCloud(false);
       }
     },
-    [authUser, cloudInitialized, isAdminUnlocked, showToast]
+    [authUser, cloudInitialized, enforceActiveSessionOrLogout, portalUser, showToast]
   );
 
   const handleDeleteUnit = useCallback(
     async (unitId: string) => {
+      if (!enforceActiveSessionOrLogout() || !portalUser || portalUser.role !== 'master_admin') {
+        return;
+      }
       if (storeRef.current.units.length <= 1) return;
       const nextUnits = storeRef.current.units.filter((u) => u.id !== unitId);
       const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
@@ -333,13 +641,13 @@ export default function App() {
         updateUrlUnitParam(null);
       }
 
-      if (authUser && isAdminUnlocked && cloudInitialized) {
+      if (cloudInitialized) {
         setIsSyncingCloud(true);
         try {
           await deleteUnitFromCloud(unitId);
           showToast('Unidade removida da base e da nuvem.');
         } catch {
-          showToast('Unidade removida localmente, mas falhou ao excluir no Firestore.');
+          showToast('Falha ao excluir unidade no Firestore.');
         } finally {
           setIsSyncingCloud(false);
         }
@@ -347,11 +655,20 @@ export default function App() {
         showToast('Unidade removida.');
       }
     },
-    [adminUnitId, authUser, cloudInitialized, isAdminUnlocked, selectedUnitId, showToast]
+    [
+      adminUnitId,
+      cloudInitialized,
+      enforceActiveSessionOrLogout,
+      portalUser,
+      selectedUnitId,
+      showToast,
+    ]
   );
 
   const handlePublishAllToCloud = useCallback(async () => {
-    if (!authUser || !isAdminUnlocked) return;
+    if (!enforceActiveSessionOrLogout() || !authUser || portalUser?.role !== 'master_admin') {
+      return;
+    }
     setIsSyncingCloud(true);
     try {
       await publishAllUnitsToCloud(storeRef.current.units, authUser.uid);
@@ -362,11 +679,11 @@ export default function App() {
     } finally {
       setIsSyncingCloud(false);
     }
-  }, [authUser, isAdminUnlocked, showToast]);
+  }, [authUser, enforceActiveSessionOrLogout, portalUser, showToast]);
 
-  // Derive available years & days dynamically from activePublicUnit
   const availableYears = useMemo(() => {
     const yrs = new Set<number>();
+    if (!activePublicUnit) return [new Date().getFullYear()];
     const collect = (arr: { data_referencia: string }[]) =>
       arr.forEach((r) => yrs.add(deriveTemporalFields(r.data_referencia).ano));
     collect(activePublicUnit.indicadores_meta);
@@ -380,6 +697,7 @@ export default function App() {
 
   const availableDays = useMemo(() => {
     const days = new Set<number>();
+    if (!activePublicUnit) return [];
     const collect = (arr: { data_referencia: string }[]) =>
       arr.forEach((r) => {
         const t = deriveTemporalFields(r.data_referencia);
@@ -399,28 +717,41 @@ export default function App() {
   }, [activePublicUnit, filters.ano, filters.mes]);
 
   const handleOpenAdmin = (targetTab: AdminSectionId = 'indicadores_meta') => {
-    if (mode === 'admin') {
-      setMode('public');
+    if (!enforceActiveSessionOrLogout()) return;
+    if (activeView === 'admin') {
+      setActiveView('portal');
       return;
     }
-    setAdminInitialTab(targetTab);
-    setPendingAdminTab(targetTab);
+    const targetId = selectedUnitId || activeAdminUnit?.id;
+    if (!canUserOpenAdminArea(portalUser, targetId)) {
+      showToast('Seu perfil possui acesso somente leitura nesta unidade.');
+      return;
+    }
     if (selectedUnitId) {
       setAdminUnitId(selectedUnitId);
     }
-    if (isAdminUnlocked) {
-      setMode('admin');
-    } else {
-      setShowPasswordModal(true);
-    }
+    setAdminInitialTab(targetTab);
+    setActiveView('admin');
+    setMobileNavOpen(false);
   };
 
   const handleExportPdf = async () => {
-    if (!pdfBuilderRef.current) return;
+    if (!enforceActiveSessionOrLogout()) return;
+    if (!activePublicPermissions.can_download) {
+      showToast('Seu perfil não possui permissão de download nesta unidade.');
+      return;
+    }
+    if (!pdfBuilderRef.current || !activePublicUnit) return;
     setIsExportingPdf(true);
     try {
       const payload = pdfBuilderRef.current();
       await generateDashboardPdfReport(payload);
+      handleAuditAction(
+        'FILE_DOWNLOAD',
+        'relatorio_executivo_pdf',
+        activePublicUnit.id,
+        `Exportação de Relatório Executivo PDF (${activeTopic}) da unidade ${activePublicUnit.unidade.nome}.`
+      );
       showToast('Relatório PDF gerado com sucesso.');
     } catch {
       showToast('Não foi possível gerar o PDF. Tente novamente.');
@@ -429,82 +760,182 @@ export default function App() {
     }
   };
 
+  // --- GATES DE SEGURANÇA, PRIMEIRO ACESSO E LGPD ---
+  if (authChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white px-8 py-7 text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-[#0F4C5C]" />
+          <p className="text-xs font-semibold text-slate-800">
+            Validando credenciais e permissões no portal Hemera Gestão...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (showLgpdRoute) {
+    const isAuthenticated = Boolean(authUser && portalUser && isPortalUserActiveAndValid(portalUser));
+    const mustAccept = Boolean(isAuthenticated && !hasAcceptedCurrentLgpd);
+    return (
+      <LgpdPage
+        isAuthenticated={isAuthenticated}
+        mustAccept={mustAccept}
+        acceptedAt={portalUser?.lgpd_accepted_at}
+        acceptedVersion={portalUser?.lgpd_version}
+        userName={portalUser?.nome}
+        onAcceptTerms={
+          portalUser
+            ? async () => {
+                const updated = await acceptLgpdTerms(portalUser);
+                setPortalUser(updated);
+                exitLgpdRoute();
+                await refreshUnitsForUser(updated, false);
+              }
+            : undefined
+        }
+        onBack={exitLgpdRoute}
+      />
+    );
+  }
+
+  if (
+    !authUser ||
+    !portalUser ||
+    !isPortalUserActiveAndValid(portalUser) ||
+    blockedMessage ||
+    pendingEmailVerifyUser ||
+    portalUser.must_change_password
+  ) {
+    return (
+      <LoginScreen
+        blockedMessage={blockedMessage}
+        pendingEmailVerifyUser={pendingEmailVerifyUser}
+        mustChangePasswordUser={
+          portalUser?.must_change_password && authUser
+            ? {
+                firebaseUser: authUser,
+                nome: portalUser.nome,
+                email: portalUser.email,
+              }
+            : null
+        }
+        onPasswordChanged={async () => {
+          if (!portalUser) return;
+          const updated = await clearMustChangePasswordFlag(portalUser);
+          setPortalUser(updated);
+          await refreshUnitsForUser(updated, false);
+        }}
+        onRefreshVerification={async () => {
+          if (!auth.currentUser) return;
+          await auth.currentUser.reload();
+          await authenticateUserSession(auth.currentUser, true);
+        }}
+        onOpenLgpd={navigateToLgpd}
+      />
+    );
+  }
+
+  if (!hasAcceptedCurrentLgpd) {
+    return (
+      <LgpdPage
+        isAuthenticated={true}
+        mustAccept={true}
+        userName={portalUser.nome}
+        onAcceptTerms={async () => {
+          const updated = await acceptLgpdTerms(portalUser);
+          setPortalUser(updated);
+          await refreshUnitsForUser(updated, false);
+        }}
+        onBack={() => void handleLogout()}
+      />
+    );
+  }
+
   const activeTopicMeta =
     PUBLIC_TOPICS.find((t) => t.id === activeTopic) ?? PUBLIC_TOPICS[0];
 
-  const renderSidebarNav = () => (
-    <div className="flex h-full flex-col justify-between">
-      <div>
-        <div className="border-b border-slate-200 px-5 py-4">
-          <p className="font-display text-sm font-bold text-slate-900">
-            {activePublicUnit.unidade.nome}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {activePublicUnit.unidade.gestora} · {activePublicUnit.unidade.municipio}
-          </p>
-          <button
-            type="button"
-            onClick={handleBackToUnitSelector}
-            className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-[#0F4C5C] transition-colors hover:bg-slate-100 cursor-pointer"
-          >
-            <ArrowLeftRight className="h-3 w-3" />
-            Trocar Unidade
-          </button>
-        </div>
+  const showUnitDashboardSidebar =
+    activeView === 'portal' && selectedUnitId !== null && Boolean(activePublicUnit);
 
-        <nav aria-label="Tópicos do Painel" className="space-y-1 p-3">
-          {PUBLIC_TOPICS.map((topic) => {
-            const Icon = TOPIC_ICONS[topic.id];
-            const isActive = mode === 'public' && activeTopic === topic.id;
-            return (
-              <button
-                key={topic.id}
-                type="button"
-                onClick={() => {
-                  setActiveTopic(topic.id);
-                  setMode('public');
-                  setMobileNavOpen(false);
-                }}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${
-                  isActive
-                    ? 'bg-[#0F4C5C] text-white'
-                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{topic.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
-
-      <div className="border-t border-slate-200 p-4 text-xs text-slate-500 space-y-2">
-        <div>
-          <p className="font-medium text-slate-700">Prestação de Contas</p>
-          <p className="mt-0.5">
-            {cloudInitialized ? 'Sincronizado em nuvem' : 'Base local'} · Destaque:{' '}
-            {activePublicUnit.unidade.competencia_destaque}
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={isSyncingCloud}
-          onClick={() => void refreshFromCloud(true)}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
-        >
-          <RefreshCw className="h-3 w-3" />
-          {isSyncingCloud ? 'Atualizando...' : 'Atualizar da nuvem'}
-        </button>
-      </div>
-    </div>
+  const adminPermittedUnits = store.units.filter((u) =>
+    canUserOpenAdminArea(portalUser, u.id)
   );
 
-  const showUnitDashboardSidebar = mode === 'public' && selectedUnitId !== null;
+  const renderSidebarNav = () => {
+    if (!activePublicUnit) return null;
+    return (
+      <div className="flex h-full flex-col justify-between">
+        <div>
+          <div className="border-b border-slate-200 px-5 py-4">
+            <p className="font-display text-sm font-bold text-slate-900">
+              {activePublicUnit.unidade.nome}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {activePublicUnit.unidade.gestora} · {activePublicUnit.unidade.municipio}
+            </p>
+            <button
+              type="button"
+              onClick={handleBackToUnitSelector}
+              className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-[#0F4C5C] transition-colors hover:bg-slate-100 cursor-pointer"
+            >
+              <ArrowLeftRight className="h-3 w-3" />
+              Trocar Unidade
+            </button>
+          </div>
+
+          <nav aria-label="Tópicos do Painel" className="space-y-1 p-3">
+            {PUBLIC_TOPICS.map((topic) => {
+              const Icon = TOPIC_ICONS[topic.id];
+              const isActive = activeView === 'portal' && activeTopic === topic.id;
+              return (
+                <button
+                  key={topic.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTopic(topic.id);
+                    setActiveView('portal');
+                    setMobileNavOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#0F4C5C] text-white'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{topic.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="border-t border-slate-200 p-4 text-xs text-slate-500 space-y-2">
+          <div>
+            <p className="font-medium text-slate-700">Prestação de Contas</p>
+            <p className="mt-0.5">
+              {cloudInitialized ? 'Sincronizado em nuvem' : 'Base local'} · Destaque:{' '}
+              {activePublicUnit.unidade.competencia_destaque}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isSyncingCloud}
+            onClick={() => void refreshUnitsForUser(portalUser, true)}
+            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className="h-3 w-3" />
+            {isSyncingCloud ? 'Atualizando...' : 'Atualizar da nuvem'}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      {/* Desktop Sidebar (visible only inside a selected unit) */}
+      {/* Desktop Sidebar */}
       {showUnitDashboardSidebar && (
         <aside className="hidden w-[264px] shrink-0 border-r border-slate-200 bg-white lg:block">
           <div className="sticky top-0 h-screen overflow-y-auto">{renderSidebarNav()}</div>
@@ -536,7 +967,7 @@ export default function App() {
 
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar (Strict 3-zone contract) */}
+        {/* Top Bar (Clean 3-zone header) */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             {showUnitDashboardSidebar && (
@@ -561,57 +992,104 @@ export default function App() {
                 /
               </span>
               <span className="truncate font-medium text-slate-600">
-                {mode === 'admin'
-                  ? `Área Administrativa · ${activeAdminUnit.unidade.nome}`
-                  : selectedUnitId
+                {activeView === 'master_access'
+                  ? portalUser.role === 'master_admin'
+                    ? 'Cadastro Master de Acesso e Auditoria'
+                    : 'Pré-Cadastro Delegado de Acessos'
+                  : activeView === 'admin' && activeAdminUnit
+                  ? `Operação do Projeto · ${activeAdminUnit.unidade.nome}`
+                  : selectedUnitId && activePublicUnit
                   ? `${activePublicUnit.unidade.nome} · ${activeTopicMeta.label}`
                   : 'Seleção de Unidades'}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {(showUnitDashboardSidebar || mode === 'admin') && (
+          <div className="flex items-center gap-2 shrink-0">
+            {(showUnitDashboardSidebar || activeView !== 'portal') && (
               <button
                 type="button"
                 onClick={handleBackToUnitSelector}
                 className="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer sm:inline-flex"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
-                Trocar Unidade
+                Unidades
               </button>
             )}
+
+            {canOpenAdminFromHeader && activeAdminUnit && (
+              <button
+                type="button"
+                onClick={() => handleOpenAdmin('indicadores_meta')}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === 'admin'
+                    ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                    : 'bg-[#0F4C5C] text-white hover:bg-[#0B3A47]'
+                }`}
+              >
+                {activeView === 'admin' ? (
+                  <>
+                    <LayoutDashboard className="h-3.5 w-3.5" />
+                    Painel de Consulta
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Operação / Lançamentos
+                  </>
+                )}
+              </button>
+            )}
+
+            {canOpenMasterAccess && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeView === 'master_access') {
+                    setActiveView('portal');
+                  } else {
+                    setMasterInitialSubTab('usuarios');
+                    setActiveView('master_access');
+                  }
+                }}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === 'master_access'
+                    ? 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+                    : 'bg-slate-900 text-white hover:bg-slate-800'
+                }`}
+              >
+                {portalUser.role === 'master_admin' ? (
+                  <KeyRound className="h-3.5 w-3.5" />
+                ) : (
+                  <Users className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden md:inline">
+                  {portalUser.role === 'master_admin' ? 'Cadastro Master' : 'Delegar Acessos'}
+                </span>
+              </button>
+            )}
+
+            <div className="hidden border-l border-slate-200 pl-2.5 text-right xl:block">
+              <p className="max-w-[140px] truncate text-xs font-semibold text-slate-900">
+                {portalUser.nome}
+              </p>
+              <p className="text-[10px] text-slate-500">{ROLE_LABELS[portalUser.role]}</p>
+            </div>
+
             <button
               type="button"
-              onClick={() => handleOpenAdmin('indicadores_meta')}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                mode === 'admin'
-                  ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                  : 'bg-slate-900 text-white hover:bg-slate-800'
-              }`}
+              onClick={() => void handleLogout()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Sair do portal"
             >
-              {mode === 'admin' ? (
-                <>
-                  <LayoutDashboard className="h-3.5 w-3.5" />
-                  {selectedUnitId ? 'Voltar ao Painel da Unidade' : 'Voltar às Unidades'}
-                </>
-              ) : isAdminUnlocked ? (
-                <>
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Área Administrativa
-                </>
-              ) : (
-                <>
-                  <Lock className="h-3.5 w-3.5" />
-                  Área Administrativa
-                </>
-              )}
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sair</span>
             </button>
           </div>
         </header>
 
         {/* Public Filter Bar (only when viewing a selected unit) */}
-        {showUnitDashboardSidebar && (
+        {showUnitDashboardSidebar && activePublicUnit && (
           <FilterBar
             filters={filters}
             availableYears={availableYears}
@@ -621,38 +1099,55 @@ export default function App() {
             onReset={() => setFilters(DEFAULT_FILTERS)}
             onExportPdf={handleExportPdf}
             isExportingPdf={isExportingPdf}
+            canDownload={activePublicPermissions.can_download}
           />
         )}
 
         {/* Viewport Content */}
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6 lg:p-8">
-          {mode === 'admin' ? (
+          {activeView === 'master_access' && canOpenMasterAccess ? (
+            <MasterAccessPanel
+              currentUser={portalUser}
+              units={store.units}
+              initialSubTab={masterInitialSubTab}
+              onToast={showToast}
+              onRefreshCurrentUser={async () => {
+                if (auth.currentUser) {
+                  await authenticateUserSession(auth.currentUser, false);
+                }
+              }}
+            />
+          ) : activeView === 'admin' && activeAdminUnit && canUserOpenAdminArea(portalUser, activeAdminUnit.id) ? (
             <AdminPanel
               key={`${activeAdminUnit.id}-${adminInitialTab}`}
               db={activeAdminUnit}
-              units={store.units}
+              units={adminPermittedUnits.length > 0 ? adminPermittedUnits : [activeAdminUnit]}
               initialTab={adminInitialTab}
               onSelectAdminUnit={(unitId) => setAdminUnitId(unitId)}
               onCreateUnit={handleCreateOrSaveOtherUnit}
               onDeleteUnit={handleDeleteUnit}
               onUpdateDb={handleUpdateAdminUnitDb}
-              userEmail={authUser?.email}
+              userEmail={portalUser.email}
               cloudInitialized={cloudInitialized}
               isSyncingCloud={isSyncingCloud}
               onPublishCurrentToCloud={handlePublishAllToCloud}
-              onReloadFromCloud={() => refreshFromCloud(true)}
+              onReloadFromCloud={() => refreshUnitsForUser(portalUser, true)}
+              portalUser={portalUser}
+              unitPermissions={activeAdminPermissions}
+              onAuditAction={handleAuditAction}
               onLockAdmin={() => {
-                void signOutAdmin();
-                setIsAdminUnlocked(false);
-                setMode('public');
-                showToast('Sessão administrativa encerrada.');
+                setActiveView('portal');
               }}
             />
-          ) : selectedUnitId ? (
+          ) : selectedUnitId && activePublicUnit ? (
             <PublicDashboard
               db={activePublicUnit}
               activeTopic={activeTopic}
               filters={filters}
+              canDownload={activePublicPermissions.can_download}
+              onAuditDownload={(entity, targetId, summary) =>
+                handleAuditAction('FILE_DOWNLOAD', entity, targetId, summary)
+              }
               onRegisterPdfBuilder={(builder) => {
                 pdfBuilderRef.current = builder;
               }}
@@ -662,29 +1157,32 @@ export default function App() {
               units={store.units}
               cloudInitialized={cloudInitialized}
               isSyncingCloud={isSyncingCloud}
+              canCreateUnit={portalUser.role === 'master_admin'}
               onSelectUnit={handleSelectPublicUnit}
               onOpenNewUnitAdmin={() => handleOpenAdmin('unidades')}
-              onRefreshCloud={() => void refreshFromCloud(true)}
+              onRefreshCloud={() => void refreshUnitsForUser(portalUser, true)}
             />
           )}
         </main>
-      </div>
 
-      {/* Google Sign-In Admin Gate Modal */}
-      <AdminPasswordModal
-        isOpen={showPasswordModal}
-        authUser={authUser}
-        isAuthorized={isAdminUnlocked}
-        onClose={() => setShowPasswordModal(false)}
-        onAuthenticated={(user) => {
-          setAuthUser(user);
-          setIsAdminUnlocked(true);
-          setShowPasswordModal(false);
-          setAdminInitialTab(pendingAdminTab);
-          setMode('admin');
-          showToast('Acesso administrativo liberado.');
-        }}
-      />
+        {/* Governance & LGPD Footer */}
+        <footer className="border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-500 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2">
+            <span>
+              Hemera Gestão · Portal de Governança e Prestação de Contas · Sessão auditada ({portalUser.email})
+            </span>
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={navigateToLgpd}
+                className="font-semibold text-[#0F4C5C] hover:underline cursor-pointer"
+              >
+                LGPD, Privacidade e Termo de Uso (v{LGPD_CURRENT_VERSION})
+              </button>
+            </div>
+          </div>
+        </footer>
+      </div>
 
       {/* Toast Notification */}
       {toast && (

@@ -12,6 +12,7 @@ interface FilterBarProps {
   onReset: () => void;
   onExportPdf: () => void;
   isExportingPdf: boolean;
+  canDownload?: boolean;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -23,6 +24,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onReset,
   onExportPdf,
   isExportingPdf,
+  canDownload = true,
 }) => {
   const activeSeason =
     filters.sazonalidade_id !== 'todas'
@@ -215,15 +217,17 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               Limpar filtros
             </button>
           )}
-          <button
-            type="button"
-            onClick={onExportPdf}
-            disabled={isExportingPdf}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <FileDown className="h-3.5 w-3.5" />
-            {isExportingPdf ? 'Gerando PDF...' : 'Gerar Relatório PDF'}
-          </button>
+          {canDownload && (
+            <button
+              type="button"
+              onClick={onExportPdf}
+              disabled={isExportingPdf}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              {isExportingPdf ? 'Gerando PDF...' : 'Gerar Relatório PDF'}
+            </button>
+          )}
         </div>
       </div>
 

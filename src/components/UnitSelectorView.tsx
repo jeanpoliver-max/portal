@@ -17,6 +17,7 @@ interface UnitSelectorViewProps {
   onSelectUnit: (unitId: string) => void;
   onOpenNewUnitAdmin: () => void;
   onRefreshCloud: () => void;
+  canCreateUnit?: boolean;
 }
 
 export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
@@ -26,6 +27,7 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
   onSelectUnit,
   onOpenNewUnitAdmin,
   onRefreshCloud,
+  canCreateUnit = false,
 }) => {
   const [search, setSearch] = useState('');
 
@@ -51,7 +53,7 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
               Selecione a Unidade de Saúde
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-slate-600">
-              Escolha a unidade abaixo para abrir os indicadores assistenciais, produção médica, pesquisa de satisfação e exportação de relatório executivo em PDF.
+              Escolha uma das unidades autorizadas para o seu perfil para abrir os indicadores assistenciais, produção médica, pesquisa de satisfação e relatórios.
             </p>
           </div>
 
@@ -65,26 +67,30 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
               <RefreshCw className="h-3.5 w-3.5" />
               {isSyncingCloud ? 'Atualizando...' : 'Atualizar da nuvem'}
             </button>
-            <button
-              type="button"
-              onClick={onOpenNewUnitAdmin}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Nova Unidade (Admin)
-            </button>
+            {canCreateUnit && (
+              <button
+                type="button"
+                onClick={onOpenNewUnitAdmin}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B3A47] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nova Unidade (Admin)
+              </button>
+            )}
           </div>
         </div>
 
         <div className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-xs text-slate-500 tabular-nums">
-            {units.length === 1
-              ? '1 unidade cadastrada'
-              : `${units.length} unidades cadastradas`}{' '}
+            {units.length === 0
+              ? 'Nenhuma unidade autorizada'
+              : units.length === 1
+              ? '1 unidade autorizada'
+              : `${units.length} unidades autorizadas`}{' '}
             ·{' '}
             {cloudInitialized
               ? 'Sincronizado com Firebase Firestore'
-              : 'Exibindo base inicial local'}
+              : 'Base operacional local'}
           </div>
 
           {units.length > 1 && (
@@ -105,7 +111,9 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
       {filteredUnits.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
           <p className="text-sm font-medium text-slate-700">
-            Nenhuma unidade encontrada para o filtro informado.
+            {units.length === 0
+              ? 'Nenhuma unidade de saúde está liberada para o seu usuário no momento. Solicite a liberação ao Master Admin.'
+              : 'Nenhuma unidade encontrada para o filtro informado.'}
           </p>
         </div>
       ) : (

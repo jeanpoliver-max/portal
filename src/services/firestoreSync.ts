@@ -2,6 +2,7 @@ import {
   collection,
   deleteField,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -17,15 +18,24 @@ import {
   DashboardUnitDatabase,
   IndicadorMeta,
   OuvidoriaRegistro,
+  PortalUser,
   ProducaoEspecialidade,
   ProducaoMedica,
   Sazonalidade,
+  UnitPermissionFlags,
 } from '../types/dashboard';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import {
   deleteContractFileFromCloud,
   syncPendingLocalContractFilesForUnit,
 } from './contractFiles';
+import {
+  FULL_OPERATIONAL_FLAGS,
+  canUserAccessAnyUnitWildcard,
+  getEffectiveUnitPermissions,
+  getPermittedViewUnitIds,
+  isPortalUserActiveAndValid,
+} from './rbac';
 import { DEFAULT_UNIT_ID } from './storage';
 
 export interface MultiUnitCloudLoadResult {
@@ -292,10 +302,41 @@ function stripCloudMeta<T extends Record<string, unknown>>(docData: T): T {
   return clone;
 }
 
-export async function loadAllUnitsFromCloud(): Promise<MultiUnitCloudLoadResult> {
-  const unitDocs = await fetchPublicCollection<
-    DashboardUnitDatabase & { inicializado?: boolean }
-  >('unidades', 50);
+export async function loadAllUnitsFromCloud(
+  portalUser?: PortalUser | null
+): Promise<MultiUnitCloudLoadResult> {
+  if (portalUser === null || (portalUser && !isPortalUserActiveAndValid(portalUser))) {
+    return { initialized: false, units: [] };
+  }
+
+  let unitDocs: (DashboardUnitDatabase & { inicializado?: boolean })[] = [];
+
+  if (!portalUser || canUserAccessAnyUnitWildcard(portalUser)) {
+    unitDocs = await fetchPublicCollection<
+      DashboardUnitDatabase & { inicializado?: boolean }
+    >('unidades', 50);
+  } else {
+    const allowedIds = getPermittedViewUnitIds(portalUser);
+    if (allowedIds.length === 0) {
+      return { initialized: true, units: [] };
+    }
+    const snaps = await Promise.all(
+      allowedIds.map(async (uidKey) => {
+        const safeId = sanitizeId(uidKey);
+        try {
+          const snap = await getDoc(doc(db, 'unidades', safeId));
+          return snap.exists()
+            ? (snap.data() as DashboardUnitDatabase & { inicializado?: boolean })
+            : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    unitDocs = snaps.filter(
+      (item): item is DashboardUnitDatabase & { inicializado?: boolean } => item !== null
+    );
+  }
 
   const validUnits = unitDocs.filter((u) => u && u.inicializado);
   if (validUnits.length === 0) {
@@ -554,15 +595,23 @@ export async function syncUnitDiffToCloud(
   prevUnit: DashboardUnitDatabase | undefined,
   nextUnit: DashboardUnitDatabase,
   uid: string,
-  cloudInitialized: boolean
+  cloudInitialized: boolean,
+  portalUser?: PortalUser | null
 ): Promise<void> {
   const unitId = sanitizeId(nextUnit.id);
+  const perms: UnitPermissionFlags = portalUser
+    ? getEffectiveUnitPermissions(portalUser, unitId)
+    : FULL_OPERATIONAL_FLAGS;
+
   if (!cloudInitialized || !prevUnit) {
+    if (portalUser && portalUser.role !== 'master_admin') {
+      throw new Error('Somente o Master Admin pode publicar uma nova unidade na nuvem.');
+    }
     const existingUnits = await fetchPublicCollection<{ id: string }>('unidades', 50);
     const existsInCloud = existingUnits.some((u) => u.id === unitId);
     const ops = await buildPublishUnitOps(nextUnit, uid, existsInCloud);
     await commitBatchedOps(ops, `unidades/${unitId}`);
-    if (nextUnit.contratos && nextUnit.contratos.length > 0) {
+    if (nextUnit.contratos && nextUnit.contratos.length > 0 && perms.can_upload) {
       await syncPendingLocalContractFilesForUnit(unitId, nextUnit.contratos, uid);
     }
     return;
@@ -577,7 +626,7 @@ export async function syncUnitDiffToCloud(
     JSON.stringify(prevUnit.chart_preferences) !== JSON.stringify(nextUnit.chart_preferences) ||
     JSON.stringify(prevUnit.analises_gestao) !== JSON.stringify(nextUnit.analises_gestao);
 
-  if (configChanged) {
+  if (configChanged && perms.can_create_edit_goals) {
     ops.push((b) => b.update(doc(db, 'unidades', unitId), sanitizeUnitPayload(nextUnit, uid, false)));
   }
 
@@ -586,42 +635,48 @@ export async function syncUnitDiffToCloud(
     prevArr: T[],
     nextArr: T[],
     sanitizerCreate: (item: T) => Record<string, unknown>,
-    sanitizerUpdate: (item: T) => Record<string, unknown>
+    sanitizerUpdate: (item: T) => Record<string, unknown>,
+    canWriteSub: boolean
   ) => {
+    if (!canWriteSub && !perms.can_delete) return;
     const colPath = `${prefix}/${subName}`;
     const prevMap = new Map(prevArr.map((x) => [sanitizeId(x.id), x]));
     const nextMap = new Map(nextArr.map((x) => [sanitizeId(x.id), x]));
 
-    prevMap.forEach((_, id) => {
-      if (!nextMap.has(id)) {
-        ops.push((b) => b.delete(doc(db, colPath, id)));
-      }
-    });
+    if (perms.can_delete) {
+      prevMap.forEach((_, id) => {
+        if (!nextMap.has(id)) {
+          ops.push((b) => b.delete(doc(db, colPath, id)));
+        }
+      });
+    }
 
-    nextArr.forEach((item) => {
-      const safeId = sanitizeId(item.id);
-      const prev = prevMap.get(safeId);
-      const ref = doc(db, colPath, safeId);
-      if (!prev) {
-        ops.push((b) =>
-          b.set(ref, {
-            ...sanitizerCreate({ ...item, id: safeId }),
-            createdBy: uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        );
-      } else if (JSON.stringify(prev) !== JSON.stringify(item)) {
-        const updatePayload = sanitizerUpdate({ ...item, id: safeId });
-        delete updatePayload.id;
-        ops.push((b) =>
-          b.update(ref, {
-            ...updatePayload,
-            updatedAt: serverTimestamp(),
-          })
-        );
-      }
-    });
+    if (canWriteSub) {
+      nextArr.forEach((item) => {
+        const safeId = sanitizeId(item.id);
+        const prev = prevMap.get(safeId);
+        const ref = doc(db, colPath, safeId);
+        if (!prev) {
+          ops.push((b) =>
+            b.set(ref, {
+              ...sanitizerCreate({ ...item, id: safeId }),
+              createdBy: uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+        } else if (JSON.stringify(prev) !== JSON.stringify(item)) {
+          const updatePayload = sanitizerUpdate({ ...item, id: safeId });
+          delete updatePayload.id;
+          ops.push((b) =>
+            b.update(ref, {
+              ...updatePayload,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      });
+    }
   };
 
   diffSub(
@@ -629,49 +684,56 @@ export async function syncUnitDiffToCloud(
     prevUnit.sazonalidades,
     nextUnit.sazonalidades,
     sanitizeSazonalidade,
-    sanitizeSazonalidade
+    sanitizeSazonalidade,
+    perms.can_create_edit_goals
   );
   diffSub(
     'indicadores_meta',
     prevUnit.indicadores_meta,
     nextUnit.indicadores_meta,
     (x) => sanitizeIndicador(x, false),
-    (x) => sanitizeIndicador(x, true)
+    (x) => sanitizeIndicador(x, true),
+    perms.can_create_edit_goals
   );
   diffSub(
     'producao_especialidades',
     prevUnit.producao_especialidades,
     nextUnit.producao_especialidades,
     (x) => sanitizeProducaoEsp(x, false),
-    (x) => sanitizeProducaoEsp(x, true)
+    (x) => sanitizeProducaoEsp(x, true),
+    perms.can_create_edit_goals
   );
   diffSub(
     'producao_medica',
     prevUnit.producao_medica,
     nextUnit.producao_medica,
     sanitizeProducaoMed,
-    sanitizeProducaoMed
+    sanitizeProducaoMed,
+    perms.can_create_edit_goals
   );
   diffSub(
     'ouvidoria',
     prevUnit.ouvidoria,
     nextUnit.ouvidoria,
     (x) => sanitizeOuvidoria(x, false),
-    (x) => sanitizeOuvidoria(x, true)
+    (x) => sanitizeOuvidoria(x, true),
+    perms.can_create_edit_goals
   );
   diffSub(
     'alertas_encaminhamentos',
     prevUnit.alertas_encaminhamentos,
     nextUnit.alertas_encaminhamentos,
     sanitizeAlerta,
-    sanitizeAlerta
+    sanitizeAlerta,
+    perms.can_create_edit_goals
   );
   diffSub(
     'contratos',
     prevUnit.contratos || [],
     nextUnit.contratos || [],
     (x) => sanitizeContrato(x, false),
-    (x) => sanitizeContrato(x, true)
+    (x) => sanitizeContrato(x, true),
+    perms.can_manage_contracts
   );
 
   if (ops.length > 0) {
@@ -679,14 +741,16 @@ export async function syncUnitDiffToCloud(
   }
 
   // Limpar partes de arquivo de contratos excluídos e subir arquivos pendentes
-  const nextContractIds = new Set((nextUnit.contratos || []).map((c) => sanitizeId(c.id)));
-  for (const prevContract of prevUnit.contratos || []) {
-    const safeContractId = sanitizeId(prevContract.id);
-    if (!nextContractIds.has(safeContractId)) {
-      await deleteContractFileFromCloud(unitId, safeContractId);
+  if (perms.can_delete) {
+    const nextContractIds = new Set((nextUnit.contratos || []).map((c) => sanitizeId(c.id)));
+    for (const prevContract of prevUnit.contratos || []) {
+      const safeContractId = sanitizeId(prevContract.id);
+      if (!nextContractIds.has(safeContractId)) {
+        await deleteContractFileFromCloud(unitId, safeContractId);
+      }
     }
   }
-  if (nextUnit.contratos && nextUnit.contratos.length > 0) {
+  if (perms.can_upload && nextUnit.contratos && nextUnit.contratos.length > 0) {
     await syncPendingLocalContractFilesForUnit(unitId, nextUnit.contratos, uid);
   }
 }
