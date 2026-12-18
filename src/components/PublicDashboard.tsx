@@ -16,9 +16,11 @@ import {
   ContratoUnidade,
   DashboardDatabase,
   FilterState,
+  PortalUser,
   PublicTopicId,
   Sazonalidade,
   TemporalFields,
+  UnitPermissionFlags,
 } from '../types/dashboard';
 import {
   calculateAchievement,
@@ -48,6 +50,7 @@ import {
 import { downloadContractFile } from '../services/contractFiles';
 import { DEFAULT_UNIT_ID } from '../services/storage';
 import { ChartDataPoint, DynamicChart } from './DynamicChart';
+import { ActivityReportsView } from './ActivityReportsView';
 
 export interface PublicTopicMeta {
   id: PublicTopicId;
@@ -112,6 +115,13 @@ export const PUBLIC_TOPICS: PublicTopicMeta[] = [
     subtitle:
       'Controle de contratos terceirizados, marcadores automáticos de vencimento (20d/10d), anexos e histórico de renovação.',
   },
+  {
+    id: 'relatorio_atividades',
+    label: 'Relatório de Atividades',
+    shortLabel: 'Rel. Atividades',
+    subtitle:
+      'Relatório mensal de atividades da Hêmera Gestão integrado ao financeiro, comprovantes e exportação em PDF.',
+  },
 ];
 
 interface PublicDashboardProps {
@@ -122,9 +132,12 @@ interface PublicDashboardProps {
   canDownload?: boolean;
   onAuditDownload?: (targetEntity: string, targetId: string, summary: string) => void;
   onSaveChartPreference?: (
-    topic: Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos'>,
+    topic: Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'>,
     chartType: ChartType
   ) => void;
+  portalUser?: PortalUser | null;
+  unitPermissions?: UnitPermissionFlags;
+  onToast?: (msg: string) => void;
 }
 
 function StatusText({ status }: { status: 'acima_da_meta' | 'atencao' | 'critico' }) {
@@ -180,6 +193,9 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   canDownload = true,
   onAuditDownload,
   onSaveChartPreference,
+  portalUser = null,
+  unitPermissions,
+  onToast,
 }) => {
   const chartSectionRef = useRef<HTMLDivElement | null>(null);
   const topicMeta = PUBLIC_TOPICS.find((t) => t.id === activeTopic) ?? PUBLIC_TOPICS[0];
@@ -191,7 +207,12 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   const [contractFeedback, setContractFeedback] = useState<string | null>(null);
   const [isExportingContractsPdf, setIsExportingContractsPdf] = useState(false);
   const [chartOverrides, setChartOverrides] = useState<
-    Partial<Record<Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos'>, ChartType>>
+    Partial<
+      Record<
+        Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'>,
+        ChartType
+      >
+    >
   >({});
 
   const unitId = db.id || DEFAULT_UNIT_ID;
@@ -1102,6 +1123,8 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   const managementAnalysisText =
     activeTopic === 'contratos'
       ? 'Monitoramento automático de vencimento contratual: marcador verde acima de 20 dias, marcador amarelo entre 11 e 20 dias antes do término e marcador vermelho com 10 dias ou menos (ou vencido). Contratos renovados mantêm vínculo permanente ao contrato mãe original.'
+      : activeTopic === 'relatorio_atividades'
+      ? ''
       : db.analises_gestao[activeTopic] || '';
 
   React.useEffect(() => {
@@ -1132,7 +1155,9 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   ]);
 
   const chartTopicKey =
-    activeTopic !== 'alertas_encaminhamentos' && activeTopic !== 'contratos'
+    activeTopic !== 'alertas_encaminhamentos' &&
+    activeTopic !== 'contratos' &&
+    activeTopic !== 'relatorio_atividades'
       ? activeTopic
       : null;
 
@@ -1219,6 +1244,25 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       setIsExportingContractsPdf(false);
     }
   };
+
+  if (activeTopic === 'relatorio_atividades') {
+    const resolvedUnitPerms: UnitPermissionFlags = unitPermissions ?? {
+      can_view: true,
+      can_create_edit_goals: false,
+      can_manage_contracts: false,
+      can_download: canDownload,
+      can_upload: false,
+      can_delete: false,
+    };
+    return (
+      <ActivityReportsView
+        db={db}
+        portalUser={portalUser}
+        unitPermissions={resolvedUnitPerms}
+        onToast={onToast}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">

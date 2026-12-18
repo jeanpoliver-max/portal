@@ -917,6 +917,63 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ordem", "conteudo", "createdBy", "createdAt"]
+    },
+    "FinancialExpense": {
+      "title": "FinancialExpense",
+      "description": "Despesa financeira lançada por unidade e competência para vínculo automático ao Relatório Mensal de Atividades.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unit_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "competencia": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "data_lancamento": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "categoria": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fornecedor": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "descricao": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "numero_documento": { "type": "string", "maxLength": 80 },
+        "valor": { "type": "number" },
+        "status": { "type": "string", "enum": ["Prevista", "Paga", "Pendente", "Cancelada"], "maxLength": 20 },
+        "observacoes": { "type": "string", "maxLength": 1500 },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "created_by_nome": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institution_id", "unit_id", "competencia", "data_lancamento", "categoria", "fornecedor", "descricao", "valor", "status", "created_by_uid", "created_by_nome", "created_at", "updated_at"]
+    },
+    "ActivityReport": {
+      "title": "ActivityReport",
+      "description": "Relatório Mensal de Atividades da Hêmera Gestão por unidade e competência, integrado às despesas e comprovantes isolados.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unit_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unit_nome": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "gestora_nome": { "type": "string", "maxLength": 200 },
+        "municipio": { "type": "string", "maxLength": 160 },
+        "competencia": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "contrato_referencia": { "type": "string", "maxLength": 160 },
+        "repasse_previsto": { "type": "number" },
+        "responsavel_tecnico": { "type": "string", "maxLength": 160 },
+        "resumo_executivo": { "type": "string", "maxLength": 8000 },
+        "atividades": { "type": "array" },
+        "entregas": { "type": "array" },
+        "recomendacoes": { "type": "string", "maxLength": 5000 },
+        "linked_expense_ids": { "type": "array" },
+        "attachments": { "type": "array" },
+        "status": { "type": "string", "enum": ["rascunho", "finalizado", "entregue"], "maxLength": 20 },
+        "delivered_at": { "type": "string", "format": "date-time" },
+        "delivered_by_uid": { "type": "string", "maxLength": 128 },
+        "delivered_by_nome": { "type": "string", "maxLength": 160 },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "created_by_nome": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institution_id", "unit_id", "unit_nome", "gestora_nome", "municipio", "competencia", "titulo", "responsavel_tecnico", "resumo_executivo", "atividades", "entregas", "recomendacoes", "linked_expense_ids", "attachments", "status", "created_by_uid", "created_by_nome", "created_at", "updated_at"]
     }
   },
   "firestore": {
@@ -999,6 +1056,18 @@
     "/institutions/{institutionId}/{collectionName}/{docId}/arquivo_partes/{parteId}": {
       "schema": { "$ref": "#/entities/InstitutionFilePart" },
       "description": "Fragmentos Base64 isolados de anexos institucionais."
+    },
+    "/institutions/{institutionId}/units/{unitId}/financial_expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/FinancialExpense" },
+      "description": "Despesas financeiras isoladas por instituição e unidade."
+    },
+    "/institutions/{institutionId}/units/{unitId}/activity_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ActivityReport" },
+      "description": "Relatórios mensais de atividades da unidade integrados às despesas."
+    },
+    "/institutions/{institutionId}/units/{unitId}/activity_reports/{reportId}/attachments/{attId}/partes/{parteId}": {
+      "schema": { "$ref": "#/entities/InstitutionFilePart" },
+      "description": "Fragmentos Base64 isolados de comprovantes/anexos dos relatórios mensais (fallback de Storage)."
     }
   }
 }

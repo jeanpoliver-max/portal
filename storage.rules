@@ -60,6 +60,24 @@ service firebase.storage {
       );
     }
 
+    function hasUnitPerm(unitId, permKey) {
+      return isMasterAdmin() || (
+        hasPortalUser()
+        && isUserActiveAndValid(portalUser())
+        && ('unit_permissions' in portalUser())
+        && portalUser().unit_permissions is map
+        && (
+          (
+            (unitId in portalUser().unit_permissions)
+            && portalUser().unit_permissions[unitId][permKey] == true
+          ) || (
+            ('*' in portalUser().unit_permissions)
+            && portalUser().unit_permissions['*'][permKey] == true
+          )
+        )
+      );
+    }
+
     function isValidUploadFile() {
       return request.resource != null
         && request.resource.size > 0
@@ -71,6 +89,18 @@ service firebase.storage {
           || request.resource.contentType.matches('image/jpeg')
           || request.resource.contentType.matches('image/png')
         );
+    }
+
+    function isValidReportUploadFile() {
+      return isValidUploadFile() || (
+        request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('application/vnd\\.openxmlformats-officedocument\\.spreadsheetml\\.sheet')
+          || request.resource.contentType.matches('application/vnd\\.ms-excel')
+        )
+      );
     }
 
     // 2. Isolamento total por instituição no Storage
@@ -90,6 +120,29 @@ service firebase.storage {
         );
 
       allow delete: if hasInstitutionPerm(institutionId, 'can_delete');
+    }
+
+    // 3. Relatório de Atividades Mensal (isolado por instituição, unidade e competência)
+    match /institutions/{institutionId}/units/{unitId}/activity_reports/{competencia}/{fileName} {
+      allow read: if isMasterAdmin()
+        || hasUnitPerm(unitId, 'can_view')
+        || hasUnitPerm(unitId, 'can_download')
+        || hasInstitutionPerm(institutionId, 'can_view')
+        || hasInstitutionPerm(institutionId, 'can_download');
+
+      allow create, update: if competencia.matches('^\\d{4}-\\d{2}$')
+        && isValidReportUploadFile()
+        && (
+          isMasterAdmin()
+          || hasUnitPerm(unitId, 'can_upload')
+          || hasUnitPerm(unitId, 'can_create_edit_goals')
+          || hasInstitutionPerm(institutionId, 'can_upload')
+          || hasInstitutionPerm(institutionId, 'can_manage_documents')
+        );
+
+      allow delete: if isMasterAdmin()
+        || hasUnitPerm(unitId, 'can_delete')
+        || hasInstitutionPerm(institutionId, 'can_delete');
     }
   }
 }

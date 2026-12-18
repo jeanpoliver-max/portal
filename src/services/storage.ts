@@ -169,7 +169,7 @@ export function clearDatabaseToEmpty(
 
 export function updateChartPreference(
   db: DashboardDatabase,
-  topic: Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos'>,
+  topic: Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'>,
   chartType: ChartType
 ): DashboardDatabase {
   return {

@@ -528,6 +528,86 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidCompetencia(c) {
+      return c is string && c.size() == 7 && c.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function canReadUnitScoped(instId, unitId) {
+      return isMasterAdmin()
+        || hasUnitPerm(unitId, 'can_view')
+        || hasInstitutionAccess(instId);
+    }
+
+    function canEditUnitExpense(instId, unitId) {
+      return isMasterAdmin()
+        || hasUnitPerm(unitId, 'can_manage_contracts')
+        || hasUnitPerm(unitId, 'can_create_edit_goals')
+        || hasInstitutionPerm(instId, 'can_manage_contracts');
+    }
+
+    function canEditUnitReport(instId, unitId) {
+      return isMasterAdmin()
+        || hasUnitPerm(unitId, 'can_create_edit_goals')
+        || hasUnitPerm(unitId, 'can_manage_contracts')
+        || hasUnitPerm(unitId, 'can_upload')
+        || hasInstitutionPerm(instId, 'can_manage_documents')
+        || hasInstitutionPerm(instId, 'can_upload');
+    }
+
+    function canDeleteUnitScoped(instId, unitId) {
+      return isMasterAdmin()
+        || hasUnitPerm(unitId, 'can_delete')
+        || hasInstitutionPerm(instId, 'can_delete');
+    }
+
+    function isValidFinancialExpense(data, docId, instId, unitId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && data.unit_id == unitId
+        && isValidCompetencia(data.competencia)
+        && isValidDateStr(data.data_lancamento)
+        && data.categoria is string && data.categoria.size() >= 1 && data.categoria.size() <= 120
+        && data.fornecedor is string && data.fornecedor.size() >= 1 && data.fornecedor.size() <= 200
+        && data.descricao is string && data.descricao.size() >= 1 && data.descricao.size() <= 500
+        && (!('numero_documento' in data) || (data.numero_documento is string && data.numero_documento.size() <= 80))
+        && isNonNegNumber(data.valor)
+        && data.status is string && data.status.size() <= 20 && data.status in ['Prevista', 'Paga', 'Pendente', 'Cancelada']
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 1500))
+        && isValidOptFileMeta(data, '')
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidActivityReport(data, docId, instId, unitId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && data.unit_id == unitId
+        && data.unit_nome is string && data.unit_nome.size() >= 1 && data.unit_nome.size() <= 200
+        && data.gestora_nome is string && data.gestora_nome.size() <= 200
+        && data.municipio is string && data.municipio.size() <= 160
+        && isValidCompetencia(data.competencia)
+        && data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 260
+        && (!('contrato_referencia' in data) || (data.contrato_referencia is string && data.contrato_referencia.size() <= 160))
+        && (!('repasse_previsto' in data) || data.repasse_previsto == null || isNonNegNumber(data.repasse_previsto))
+        && data.responsavel_tecnico is string && data.responsavel_tecnico.size() <= 160
+        && data.resumo_executivo is string && data.resumo_executivo.size() <= 8000
+        && data.atividades is list && data.atividades.size() <= 60
+        && data.entregas is list && data.entregas.size() <= 60
+        && data.recomendacoes is string && data.recomendacoes.size() <= 5000
+        && data.linked_expense_ids is list && data.linked_expense_ids.size() <= 200
+        && data.attachments is list && data.attachments.size() <= 40
+        && data.status is string && data.status.size() <= 20 && data.status in ['rascunho', 'finalizado', 'entregue']
+        && (!('delivered_at' in data) || data.delivered_at == null || data.delivered_at is timestamp)
+        && (!('delivered_by_uid' in data) || data.delivered_by_uid == null || isValidId(data.delivered_by_uid))
+        && (!('delivered_by_nome' in data) || data.delivered_by_nome == null || (data.delivered_by_nome is string && data.delivered_by_nome.size() <= 160))
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
     // 4. Validadores de Entidade de Negócio (Blueprints)
     function isValidUnidadeMeta(u) {
       return u is map
@@ -1596,6 +1676,123 @@ service cloud.firestore {
             && incoming().createdAt == request.time;
           allow delete: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId)
             && (hasInstitutionPerm(institutionId, 'can_delete') || hasInstitutionPerm(institutionId, 'can_upload'));
+        }
+      }
+
+      // 9.6 Unidades Geridas: Despesas Financeiras e Relatório Mensal de Atividades
+      match /units/{unitId}/financial_expenses/{expenseId} {
+        allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
+          && canReadUnitScoped(institutionId, unitId);
+        allow list: if isValidId(institutionId) && isValidId(unitId)
+          && canReadUnitScoped(institutionId, unitId)
+          && existing().institution_id == institutionId
+          && existing().unit_id == unitId;
+        allow create: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
+          && canEditUnitExpense(institutionId, unitId)
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'unit_id', 'competencia', 'data_lancamento',
+            'categoria', 'fornecedor', 'descricao', 'valor', 'status',
+            'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'unit_id', 'competencia', 'data_lancamento',
+            'categoria', 'fornecedor', 'descricao', 'numero_documento', 'valor', 'status', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidFinancialExpense(incoming(), expenseId, institutionId, unitId)
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
+          && canEditUnitExpense(institutionId, unitId)
+          && isValidFinancialExpense(incoming(), expenseId, institutionId, unitId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'competencia', 'data_lancamento', 'categoria', 'fornecedor', 'descricao',
+            'numero_documento', 'valor', 'status', 'observacoes',
+            'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
+            'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().unit_id == existing().unit_id
+          && incoming().created_at == existing().created_at
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
+          && canDeleteUnitScoped(institutionId, unitId);
+
+        match /arquivo_partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId) && isValidId(parteId)
+            && canReadUnitScoped(institutionId, unitId);
+          allow list: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
+            && canReadUnitScoped(institutionId, unitId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && (canEditUnitExpense(institutionId, unitId) || hasUnitPerm(unitId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_upload'))
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId) && isValidId(parteId)
+            && (canDeleteUnitScoped(institutionId, unitId) || hasUnitPerm(unitId, 'can_upload'));
+        }
+      }
+
+      match /units/{unitId}/activity_reports/{reportId} {
+        allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
+          && canReadUnitScoped(institutionId, unitId);
+        allow list: if isValidId(institutionId) && isValidId(unitId)
+          && canReadUnitScoped(institutionId, unitId)
+          && existing().institution_id == institutionId
+          && existing().unit_id == unitId;
+        allow create: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
+          && canEditUnitReport(institutionId, unitId)
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'unit_id', 'unit_nome', 'gestora_nome', 'municipio',
+            'competencia', 'titulo', 'responsavel_tecnico', 'resumo_executivo',
+            'atividades', 'entregas', 'recomendacoes', 'linked_expense_ids', 'attachments',
+            'status', 'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'unit_id', 'unit_nome', 'gestora_nome', 'municipio',
+            'competencia', 'titulo', 'contrato_referencia', 'repasse_previsto',
+            'responsavel_tecnico', 'resumo_executivo', 'atividades', 'entregas',
+            'recomendacoes', 'linked_expense_ids', 'attachments', 'status',
+            'delivered_at', 'delivered_by_uid', 'delivered_by_nome',
+            'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidActivityReport(incoming(), reportId, institutionId, unitId)
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
+          && canEditUnitReport(institutionId, unitId)
+          && isValidActivityReport(incoming(), reportId, institutionId, unitId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'unit_nome', 'gestora_nome', 'municipio', 'competencia', 'titulo',
+            'contrato_referencia', 'repasse_previsto', 'responsavel_tecnico',
+            'resumo_executivo', 'atividades', 'entregas', 'recomendacoes',
+            'linked_expense_ids', 'attachments', 'status',
+            'delivered_at', 'delivered_by_uid', 'delivered_by_nome', 'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().unit_id == existing().unit_id
+          && incoming().created_at == existing().created_at
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
+          && canDeleteUnitScoped(institutionId, unitId);
+
+        match /attachments/{attId}/partes/{parteId} {
+          allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
+            && canReadUnitScoped(institutionId, unitId);
+          allow list: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId)
+            && canReadUnitScoped(institutionId, unitId) && existing().ordem is int;
+          allow create, update: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
+            && isValidInstitutionFilePart(incoming(), parteId)
+            && canEditUnitReport(institutionId, unitId)
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
+            && (canDeleteUnitScoped(institutionId, unitId) || canEditUnitReport(institutionId, unitId));
         }
       }
     }

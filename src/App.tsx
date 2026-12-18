@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   Building2,
   CalendarClock,
+  ClipboardList,
   FileText,
   GraduationCap,
   KeyRound,
@@ -86,6 +87,7 @@ const TOPIC_ICONS: Record<PublicTopicId, React.ComponentType<{ className?: strin
   educacao_permanente: GraduationCap,
   alertas_encaminhamentos: AlertOctagon,
   contratos: FileText,
+  relatorio_atividades: ClipboardList,
 };
 
 function isLgpdUrl(): boolean {
@@ -1122,8 +1124,10 @@ export default function App() {
           </div>
         </header>
 
-        {/* Public Filter Bar (only when viewing a selected unit) */}
-        {showUnitDashboardSidebar && activePublicUnit && (
+        {/* Public Filter Bar (only when viewing a selected unit indicator topic) */}
+        {showUnitDashboardSidebar &&
+          activePublicUnit &&
+          activeTopic !== 'relatorio_atividades' && (
           <FilterBar
             filters={filters}
             availableYears={availableYears}
@@ -1183,6 +1187,9 @@ export default function App() {
               db={activePublicUnit}
               activeTopic={activeTopic}
               filters={filters}
+              portalUser={portalUser}
+              unitPermissions={activePublicPermissions}
+              onToast={showToast}
               canDownload={activePublicPermissions.can_download}
               onAuditDownload={(entity, targetId, summary) =>
                 handleAuditAction('FILE_DOWNLOAD', entity, targetId, summary)

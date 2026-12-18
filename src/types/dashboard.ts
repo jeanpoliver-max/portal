@@ -123,12 +123,15 @@ export type PublicTopicId =
   | 'ouvidoria'
   | 'educacao_permanente'
   | 'alertas_encaminhamentos'
-  | 'contratos';
+  | 'contratos'
+  | 'relatorio_atividades';
 
-export type ChartConfigMap = Record<
-  Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos'>,
-  ChartType
+export type ChartTopicId = Exclude<
+  PublicTopicId,
+  'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'
 >;
+
+export type ChartConfigMap = Record<ChartTopicId, ChartType>;
 
 export interface AnalisesGestao {
   resumo_executivo: string;
@@ -452,3 +455,99 @@ export interface OfficialLetter extends InstitutionFileAttachment {
   created_at: string;
   updated_at: string;
 }
+
+// --- Módulo Financeiro (Despesas da Unidade) & Relatório Mensal de Atividades ---
+
+export type FinancialExpenseStatus = 'Prevista' | 'Paga' | 'Pendente' | 'Cancelada';
+
+export interface FinancialExpense extends InstitutionFileAttachment {
+  id: string;
+  institution_id: string;
+  unit_id: string;
+  competencia: string; // YYYY-MM
+  data_lancamento: string; // YYYY-MM-DD
+  categoria: string;
+  fornecedor: string;
+  descricao: string;
+  numero_documento?: string;
+  valor: number;
+  status: FinancialExpenseStatus;
+  observacoes?: string;
+  created_by_uid: string;
+  created_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ActivityReportStatus = 'rascunho' | 'finalizado' | 'entregue';
+
+export type ActivityItemStatus = 'Concluída' | 'Em andamento' | 'Pendente';
+
+export interface ActivityItem {
+  id: string;
+  titulo: string;
+  descricao: string;
+  periodo: string;
+  responsavel: string;
+  status: ActivityItemStatus;
+}
+
+export interface ActivityDeliverable {
+  id: string;
+  indicador: string;
+  meta: string;
+  entregue: string;
+  observacao?: string;
+}
+
+export type ActivityAttachmentCategory =
+  | 'Comprovante de Despesa'
+  | 'Nota Fiscal'
+  | 'Evidência de Atividade'
+  | 'Outros';
+
+export interface ActivityReportAttachment {
+  id: string;
+  categoria: ActivityAttachmentCategory;
+  descricao: string;
+  data: string; // YYYY-MM-DD
+  valor?: number | null;
+  file_name: string;
+  file_type: string;
+  file_size: number;
+  storage_path?: string;
+  storage_mode: 'storage' | 'firestore';
+  file_parts?: number;
+  uploaded_by_uid: string;
+  uploaded_by_nome: string;
+  uploaded_at: string;
+}
+
+export interface ActivityReport {
+  id: string;
+  institution_id: string;
+  unit_id: string;
+  unit_nome: string;
+  gestora_nome: string;
+  municipio: string;
+  competencia: string; // YYYY-MM
+  titulo: string;
+  contrato_referencia?: string;
+  repasse_previsto?: number | null;
+  responsavel_tecnico: string;
+  resumo_executivo: string;
+  atividades: ActivityItem[];
+  entregas: ActivityDeliverable[];
+  recomendacoes: string;
+  linked_expense_ids: string[];
+  attachments: ActivityReportAttachment[];
+  status: ActivityReportStatus;
+  delivered_at?: string | null;
+  delivered_by_uid?: string | null;
+  delivered_by_nome?: string | null;
+  created_by_uid: string;
+  created_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}
+
