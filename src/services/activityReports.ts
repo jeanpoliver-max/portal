@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -325,6 +326,7 @@ async function uploadExpenseFile(params: {
   competencia: string;
   file: File;
   actorUid: string;
+  skipCleanup?: boolean;
 }): Promise<InstitutionFileAttachment> {
   const err = validateReportAttachmentFile(params.file);
   if (err) throw new Error(err);
@@ -367,9 +369,15 @@ async function uploadExpenseFile(params: {
       params.expenseId,
       'arquivo_partes'
     );
-    const oldParts = await getDocs(partsCol);
     const batch = writeBatch(db);
-    oldParts.docs.forEach((d) => batch.delete(d.ref));
+    if (!params.skipCleanup) {
+      try {
+        const oldParts = await getDocs(query(partsCol, where('ordem', '>=', 1)));
+        oldParts.docs.forEach((d) => batch.delete(d.ref));
+      } catch (cleanupErr) {
+        console.warn('Não foi possível limpar partes anteriores do comprovante; prosseguindo com gravação.', cleanupErr);
+      }
+    }
     for (let i = 0; i < totalParts; i += 1) {
       const partId = `parte_${String(i + 1).padStart(3, '0')}`;
       batch.set(doc(partsCol, partId), {
@@ -432,6 +440,7 @@ export async function saveFinancialExpense(params: {
       competencia: params.competencia,
       file: params.file,
       actorUid: params.actor.uid,
+      skipCleanup: isNew,
     });
   }
 
@@ -529,7 +538,7 @@ export async function downloadExpenseAttachment(params: {
       expense.id,
       'arquivo_partes'
     );
-    const snap = await getDocs(query(partsRef, orderBy('ordem', 'asc')));
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc')));
     if (snap.empty) throw new Error('Comprovante não encontrado na base.');
     const base64 = snap.docs.map((d) => String(d.data().conteudo || '')).join('');
     triggerBrowserDownload(base64ToBlob(base64, mimeType), fileName);
@@ -570,7 +579,7 @@ export async function deleteFinancialExpense(params: {
       expense.id,
       'arquivo_partes'
     );
-    const snap = await getDocs(partsRef);
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1)));
     for (const d of snap.docs) {
       await deleteDoc(d.ref);
     }
@@ -731,7 +740,7 @@ async function fetchAttachmentBlob(
     att.id,
     'partes'
   );
-  const snap = await getDocs(query(partsRef, orderBy('ordem', 'asc')));
+  const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc')));
   if (snap.empty) {
     throw new Error('Conteúdo do anexo não encontrado.');
   }
@@ -811,7 +820,7 @@ export async function removeActivityReportAttachmentFiles(
       att.id,
       'partes'
     );
-    const snap = await getDocs(partsRef);
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1)));
     for (const d of snap.docs) {
       await deleteDoc(d.ref);
     }

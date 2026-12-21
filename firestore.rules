@@ -1466,7 +1466,7 @@ service cloud.firestore {
 
         match /arquivo_partes/{parteId} {
           allow get: if isValidId(institutionId) && isValidId(docId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
-          allow list: if isValidId(institutionId) && isValidId(docId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow list: if isValidId(institutionId) && isValidId(docId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(docId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_documents'))
@@ -1515,7 +1515,7 @@ service cloud.firestore {
 
         match /arquivo_partes/{parteId} {
           allow get: if isValidId(institutionId) && isValidId(cndId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
-          allow list: if isValidId(institutionId) && isValidId(cndId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow list: if isValidId(institutionId) && isValidId(cndId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(cndId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_cnds'))
@@ -1563,7 +1563,7 @@ service cloud.firestore {
 
         match /arquivo_partes/{parteId} {
           allow get: if isValidId(institutionId) && isValidId(municipalityId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
-          allow list: if isValidId(institutionId) && isValidId(municipalityId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow list: if isValidId(institutionId) && isValidId(municipalityId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(municipalityId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_municipalities'))
@@ -1613,7 +1613,7 @@ service cloud.firestore {
 
         match /arquivo_partes/{parteId} {
           allow get: if isValidId(institutionId) && isValidId(contractId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
-          allow list: if isValidId(institutionId) && isValidId(contractId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow list: if isValidId(institutionId) && isValidId(contractId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(contractId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_contracts'))
@@ -1664,7 +1664,7 @@ service cloud.firestore {
 
         match /arquivo_partes/{parteId} {
           allow get: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
-          allow list: if isValidId(institutionId) && isValidId(letterId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow list: if isValidId(institutionId) && isValidId(letterId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_letters'))
@@ -1676,7 +1676,7 @@ service cloud.firestore {
 
         match /proof_partes/{parteId} {
           allow get: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId) && hasInstitutionAccess(institutionId);
-          allow list: if isValidId(institutionId) && isValidId(letterId) && hasInstitutionAccess(institutionId) && existing().ordem is int;
+          allow list: if isValidId(institutionId) && isValidId(letterId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(letterId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && (hasInstitutionPerm(institutionId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_manage_letters'))
@@ -1733,7 +1733,7 @@ service cloud.firestore {
           allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId) && isValidId(parteId)
             && canReadUnitScoped(institutionId, unitId);
           allow list: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
-            && canReadUnitScoped(institutionId, unitId) && existing().ordem is int;
+            && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && (canEditUnitExpense(institutionId, unitId) || hasUnitPerm(unitId, 'can_upload') || hasInstitutionPerm(institutionId, 'can_upload'))
@@ -1793,7 +1793,7 @@ service cloud.firestore {
           allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
             && canReadUnitScoped(institutionId, unitId);
           allow list: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId)
-            && canReadUnitScoped(institutionId, unitId) && existing().ordem is int;
+            && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
             && canEditUnitReport(institutionId, unitId)

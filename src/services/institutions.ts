@@ -597,6 +597,7 @@ export async function saveInstitutionDocument(
       docId,
       file: input.file,
       actorUid: actor.uid,
+      skipCleanup: isNew,
     });
   }
 

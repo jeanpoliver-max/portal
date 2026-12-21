@@ -6,6 +6,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -134,6 +135,7 @@ export interface UploadInstitutionFileParams {
   actorUid: string;
   partSubcollection?: 'arquivo_partes' | 'proof_partes';
   filePrefix?: string;
+  skipCleanup?: boolean;
 }
 
 export async function uploadInstitutionAttachment(
@@ -195,10 +197,16 @@ export async function uploadInstitutionAttachment(
       partColName
     );
 
-    // Limpa partes anteriores se houver
-    const oldParts = await getDocs(partsCol);
+    // Limpa partes anteriores se houver (com filtro por ordem para cumprir as regras de listagem do Firestore)
     const batch = writeBatch(db);
-    oldParts.docs.forEach((d) => batch.delete(d.ref));
+    if (!params.skipCleanup) {
+      try {
+        const oldParts = await getDocs(query(partsCol, where('ordem', '>=', 1)));
+        oldParts.docs.forEach((d) => batch.delete(d.ref));
+      } catch (cleanupErr) {
+        console.warn('Não foi possível limpar partes anteriores do anexo; prosseguindo com gravação.', cleanupErr);
+      }
+    }
 
     for (let i = 0; i < totalParts; i += 1) {
       const partId = `parte_${String(i + 1).padStart(3, '0')}`;
@@ -265,7 +273,7 @@ export async function downloadInstitutionAttachment(params: {
     params.docId,
     partColName
   );
-  const snap = await getDocs(query(partsRef, orderBy('ordem', 'asc')));
+  const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc')));
   if (snap.empty) {
     throw new Error('Nenhum conteúdo de arquivo encontrado para este registro.');
   }
@@ -300,7 +308,7 @@ export async function deleteInstitutionAttachment(params: {
       params.docId,
       partColName
     );
-    const snap = await getDocs(partsRef);
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1)));
     for (const d of snap.docs) {
       await deleteDoc(d.ref);
     }
