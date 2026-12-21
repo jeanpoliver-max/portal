@@ -327,8 +327,12 @@ export interface InstitutionFileAttachment {
   file_parts?: number;
 }
 
+export type InstitutionEntityType = 'instituicao' | 'parceiro';
+
 export interface Institution {
   id: string;
+  entity_type?: InstitutionEntityType;
+  segmento?: string;
   nome_fantasia: string;
   razao_social: string;
   cnpj: string;
@@ -349,10 +353,14 @@ export interface Institution {
 
 export type InstitutionDocumentCategory =
   | 'Estatuto Social'
+  | 'Contrato Social'
+  | 'Cartão CNPJ'
   | 'Atas'
   | 'Diretoria'
   | 'Procurações'
   | 'CEBAS / Qualificações'
+  | 'Certificações / Licenças'
+  | 'Documentos Fiscais'
   | 'Outros';
 
 export interface InstitutionDocument extends InstitutionFileAttachment {

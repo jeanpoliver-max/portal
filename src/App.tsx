@@ -4,6 +4,7 @@ import {
   Activity,
   AlertOctagon,
   ArrowLeftRight,
+  Briefcase,
   Building2,
   CalendarClock,
   ClipboardList,
@@ -145,7 +146,7 @@ export default function App() {
   const [pendingEmailVerifyUser, setPendingEmailVerifyUser] = useState<User | null>(null);
   const [showLgpdRoute, setShowLgpdRoute] = useState<boolean>(() => isLgpdUrl());
 
-  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access' | 'institutions'>('portal');
+  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access' | 'institutions' | 'partners'>('portal');
   const [masterInitialSubTab, setMasterInitialSubTab] = useState<'usuarios' | 'auditoria'>(
     'usuarios'
   );
@@ -409,6 +410,8 @@ export default function App() {
       ? '/lgpd'
       : activeView === 'institutions'
       ? '/instituicoes'
+      : activeView === 'partners'
+      ? '/clientes-parceiros'
       : activeView === 'master_access'
       ? `/master-access/${masterInitialSubTab}`
       : activeView === 'admin'
@@ -1005,6 +1008,8 @@ export default function App() {
               <span className="truncate font-medium text-slate-600">
                 {activeView === 'institutions'
                   ? 'Instituições'
+                  : activeView === 'partners'
+                  ? 'Clientes e Parceiros'
                   : activeView === 'master_access'
                   ? portalUser.role === 'master_admin'
                     ? 'Cadastro Master de Acesso e Auditoria'
@@ -1031,22 +1036,40 @@ export default function App() {
             )}
 
             {canOpenInstitutions && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!enforceActiveSessionOrLogout()) return;
-                  setActiveView(activeView === 'institutions' ? 'portal' : 'institutions');
-                  setMobileNavOpen(false);
-                }}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeView === 'institutions'
-                    ? 'border border-[#00609e]/40 bg-[#00609e]/10 text-[#00609e]'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Building2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Instituições</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!enforceActiveSessionOrLogout()) return;
+                    setActiveView(activeView === 'institutions' ? 'portal' : 'institutions');
+                    setMobileNavOpen(false);
+                  }}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeView === 'institutions'
+                      ? 'border border-[#00609e]/40 bg-[#00609e]/10 text-[#00609e]'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Instituições</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!enforceActiveSessionOrLogout()) return;
+                    setActiveView(activeView === 'partners' ? 'portal' : 'partners');
+                    setMobileNavOpen(false);
+                  }}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeView === 'partners'
+                      ? 'border border-[#0F4C5C]/40 bg-[#0F4C5C]/10 text-[#0F4C5C]'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Briefcase className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Clientes e Parceiros</span>
+                </button>
+              </>
             )}
 
             {canOpenAdminFromHeader && activeAdminUnit && (
@@ -1145,6 +1168,15 @@ export default function App() {
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6 lg:p-8">
           {activeView === 'institutions' && canOpenInstitutions ? (
             <InstitutionsModule
+              key="institutions"
+              entityType="instituicao"
+              portalUser={portalUser}
+              onToast={showToast}
+            />
+          ) : activeView === 'partners' && canOpenInstitutions ? (
+            <InstitutionsModule
+              key="partners"
+              entityType="parceiro"
               portalUser={portalUser}
               onToast={showToast}
             />

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Briefcase,
   Building2,
   Edit3,
   Lock,
@@ -14,6 +15,7 @@ import {
 import { recordAuditEvent } from '../services/auditLogs';
 import {
   BR_UFS,
+  PARTNER_SEGMENT_OPTIONS,
   UpsertInstitutionInput,
   deleteInstitutionRecord,
   listAuthorizedInstitutions,
@@ -21,16 +23,24 @@ import {
   toggleInstitutionStatus,
 } from '../services/institutions';
 import { getEffectiveInstitutionPermissions } from '../services/rbac';
-import { Institution, InstitutionStatus, PortalUser } from '../types/dashboard';
+import {
+  Institution,
+  InstitutionEntityType,
+  InstitutionStatus,
+  PortalUser,
+} from '../types/dashboard';
 import { InstitutionDetailView } from './InstitutionDetailView';
 
 interface InstitutionsModuleProps {
   portalUser: PortalUser;
+  entityType?: InstitutionEntityType;
   onToast: (msg: string) => void;
   onInstitutionsLoaded?: (list: Institution[]) => void;
 }
 
 const EMPTY_FORM: UpsertInstitutionInput = {
+  entity_type: 'instituicao',
+  segmento: '',
   nome_fantasia: '',
   razao_social: '',
   cnpj: '',
@@ -46,9 +56,23 @@ const EMPTY_FORM: UpsertInstitutionInput = {
 
 export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   portalUser,
+  entityType = 'instituicao',
   onToast,
   onInstitutionsLoaded,
 }) => {
+  const isPartner = entityType === 'parceiro';
+  const EntityIcon = isPartner ? Briefcase : Building2;
+  const accentBg = isPartner ? 'bg-[#0F4C5C]' : 'bg-[#00609e]';
+  const accentHoverBg = isPartner ? 'hover:bg-[#0B3A47]' : 'hover:bg-[#004b7d]';
+  const accentBorderHover = isPartner ? 'hover:border-[#0F4C5C]/50' : 'hover:border-[#00609e]/50';
+  const accentFocusBorder = isPartner ? 'focus:border-[#0F4C5C]' : 'focus:border-[#00609e]';
+  const accentTextHover = isPartner ? 'hover:text-[#0F4C5C]' : 'hover:text-[#00609e]';
+  const titlePlural = isPartner ? 'Clientes e Parceiros' : 'Instituições';
+  const labelNew = isPartner ? 'Novo Cliente / Parceiro' : 'Nova Instituição';
+  const labelEdit = isPartner ? 'Editar Cliente / Parceiro' : 'Editar Instituição';
+  const labelSave = isPartner ? 'Salvar Registro' : 'Salvar Instituição';
+  const routePrefix = isPartner ? '/clientes-parceiros' : '/instituicoes';
+
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedInstId, setSelectedInstId] = useState<string | null>(null);
@@ -56,7 +80,11 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   const [statusFilter, setStatusFilter] = useState<'todos' | InstitutionStatus>('todos');
 
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState<UpsertInstitutionInput>(EMPTY_FORM);
+  const [form, setForm] = useState<UpsertInstitutionInput>({
+    ...EMPTY_FORM,
+    entity_type: entityType,
+    segmento: isPartner ? PARTNER_SEGMENT_OPTIONS[0] : '',
+  });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -71,18 +99,31 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   const canCreateInstitution =
     portalUser.role === 'master_admin' || globalPerms.can_manage_institutions;
 
+  useEffect(() => {
+    setSelectedInstId(null);
+    setSearch('');
+    setStatusFilter('todos');
+  }, [entityType]);
+
   const loadInstitutions = useCallback(async () => {
     setLoading(true);
     try {
       const data = await listAuthorizedInstitutions(portalUser);
-      setInstitutions(data);
-      onInstitutionsLoaded?.(data);
+      const scoped = data.filter((item) =>
+        isPartner ? item.entity_type === 'parceiro' : item.entity_type !== 'parceiro'
+      );
+      setInstitutions(scoped);
+      onInstitutionsLoaded?.(scoped);
     } catch {
-      onToast('Não foi possível carregar as instituições autorizadas.');
+      onToast(
+        isPartner
+          ? 'Não foi possível carregar os clientes e parceiros autorizados.'
+          : 'Não foi possível carregar as instituições autorizadas.'
+      );
     } finally {
       setLoading(false);
     }
-  }, [onInstitutionsLoaded, onToast, portalUser]);
+  }, [isPartner, onInstitutionsLoaded, onToast, portalUser]);
 
   useEffect(() => {
     void loadInstitutions();
@@ -100,15 +141,21 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
       institution_id: inst.id,
       event_type: 'PAGE_VIEW',
       target_project_or_unit: inst.nome_fantasia,
-      target_entity: 'institution',
+      target_entity: isPartner ? 'partner' : 'institution',
       target_id: inst.id,
-      action_summary: `Abertura do painel da instituição ${inst.nome_fantasia}.`,
-      route: `/instituicoes/${inst.id}`,
+      action_summary: isPartner
+        ? `Abertura do painel do cliente/parceiro ${inst.nome_fantasia}.`
+        : `Abertura do painel da instituição ${inst.nome_fantasia}.`,
+      route: `${routePrefix}/${inst.id}`,
     });
   };
 
   const openCreateModal = () => {
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      entity_type: entityType,
+      segmento: isPartner ? PARTNER_SEGMENT_OPTIONS[0] : '',
+    });
     setFormError(null);
     setFormOpen(true);
   };
@@ -116,6 +163,8 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   const openEditModal = (inst: Institution) => {
     setForm({
       id: inst.id,
+      entity_type: inst.entity_type || entityType,
+      segmento: inst.segmento || (isPartner ? PARTNER_SEGMENT_OPTIONS[0] : ''),
       nome_fantasia: inst.nome_fantasia,
       razao_social: inst.razao_social,
       cnpj: inst.cnpj,
@@ -136,7 +185,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
     e.preventDefault();
     setFormError(null);
     if (!form.nome_fantasia.trim() || !form.cnpj.trim()) {
-      setFormError('Informe o nome fantasia e o CNPJ da instituição.');
+      setFormError('Informe o nome fantasia e o CNPJ.');
       return;
     }
     if (form.cnpj.trim().length < 11) {
@@ -145,7 +194,10 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
     }
     setSaving(true);
     try {
-      const saved = await saveInstitution(portalUser, form);
+      const saved = await saveInstitution(portalUser, {
+        ...form,
+        entity_type: form.entity_type || entityType,
+      });
       setInstitutions((prev) => {
         const exists = prev.some((i) => i.id === saved.id);
         const next = exists
@@ -153,10 +205,18 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
           : [...prev, saved];
         return next.sort((a, b) => a.nome_fantasia.localeCompare(b.nome_fantasia, 'pt-BR'));
       });
-      onToast(form.id ? 'Instituição atualizada com sucesso.' : 'Nova instituição cadastrada.');
+      onToast(
+        form.id
+          ? isPartner
+            ? 'Cliente / parceiro atualizado com sucesso.'
+            : 'Instituição atualizada com sucesso.'
+          : isPartner
+          ? 'Novo cliente / parceiro cadastrado.'
+          : 'Nova instituição cadastrada.'
+      );
       setFormOpen(false);
     } catch {
-      setFormError('Falha ao salvar instituição. Verifique suas permissões.');
+      setFormError('Falha ao salvar registro. Verifique suas permissões.');
     } finally {
       setSaving(false);
     }
@@ -170,12 +230,12 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
       setInstitutions((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
       onToast(
         updated.status === 'inativo'
-          ? `Instituição ${updated.nome_fantasia} inativada.`
-          : `Instituição ${updated.nome_fantasia} reativada.`
+          ? `${updated.nome_fantasia} inativado(a).`
+          : `${updated.nome_fantasia} reativado(a).`
       );
       setConfirmToggle(null);
     } catch {
-      onToast('Erro ao alterar situação da instituição.');
+      onToast('Erro ao alterar situação do registro.');
     } finally {
       setSaving(false);
     }
@@ -188,10 +248,10 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
       await deleteInstitutionRecord(portalUser, confirmDelete);
       setInstitutions((prev) => prev.filter((i) => i.id !== confirmDelete.id));
       if (selectedInstId === confirmDelete.id) setSelectedInstId(null);
-      onToast(`Instituição ${confirmDelete.nome_fantasia} excluída.`);
+      onToast(`${confirmDelete.nome_fantasia} excluído(a).`);
       setConfirmDelete(null);
     } catch {
-      onToast('Erro ao excluir instituição. Verifique se possui permissão de exclusão.');
+      onToast('Erro ao excluir registro. Verifique se possui permissão de exclusão.');
     } finally {
       setSaving(false);
     }
@@ -234,15 +294,17 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
       <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#00609e] text-white">
-              <Building2 className="h-5 w-5" />
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${accentBg} text-white`}>
+              <EntityIcon className="h-5 w-5" />
             </div>
             <div>
               <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-                Instituições
+                {titlePlural}
               </h1>
               <p className="mt-1 text-xs text-slate-600">
-                Gestão documental, CNDs com semáforo de vigência, municípios, contratos e ofícios com isolamento lógico total por instituição.
+                {isPartner
+                  ? 'Empresas privadas, clientes e parceiros com documentação societária, CNDs com semáforo de vigência, contratos e ofícios isolados por empresa.'
+                  : 'Gestão documental, CNDs com semáforo de vigência, municípios, contratos e ofícios com isolamento lógico total por instituição.'}
               </p>
             </div>
           </div>
@@ -261,10 +323,10 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer"
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg ${accentBg} px-3.5 text-xs font-semibold text-white ${accentHoverBg} cursor-pointer`}
               >
                 <Plus className="h-3.5 w-3.5" />
-                Nova Instituição
+                {labelNew}
               </button>
             )}
           </div>
@@ -279,13 +341,17 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
-            <p className="text-[11px] font-medium text-slate-500">Instituições Ativas</p>
+            <p className="text-[11px] font-medium text-slate-500">
+              {isPartner ? 'Empresas Ativas' : 'Instituições Ativas'}
+            </p>
             <p className="mt-1 font-display text-2xl font-bold text-emerald-700">
               {activeCount}
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
-            <p className="text-[11px] font-medium text-slate-500">Inativas / Descadastradas</p>
+            <p className="text-[11px] font-medium text-slate-500">
+              {isPartner ? 'Inativos / Descadastrados' : 'Inativas / Descadastradas'}
+            </p>
             <p className="mt-1 font-display text-2xl font-bold text-slate-600">
               {inactiveCount}
             </p>
@@ -302,7 +368,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por nome fantasia, razão social, CNPJ ou cidade..."
-            className="h-9 w-full rounded-lg border border-slate-300 pr-3 pl-9 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            className={`h-9 w-full rounded-lg border border-slate-300 pr-3 pl-9 text-xs text-slate-900 ${accentFocusBorder} focus:outline-none`}
           />
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
@@ -313,7 +379,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
               onClick={() => setStatusFilter(st)}
               className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 statusFilter === st
-                  ? 'bg-[#00609e] text-white'
+                  ? `${accentBg} text-white`
                   : 'text-slate-600 hover:bg-white hover:text-slate-900'
               }`}
             >
@@ -326,19 +392,25 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
       {/* Cards Grid */}
       {loading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
-          Carregando instituições autorizadas...
+          {isPartner
+            ? 'Carregando clientes e parceiros autorizados...'
+            : 'Carregando instituições autorizadas...'}
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <Building2 className="mx-auto h-8 w-8 text-slate-300" />
+          <EntityIcon className="mx-auto h-8 w-8 text-slate-300" />
           <p className="mt-3 text-sm font-semibold text-slate-800">
             {institutions.length === 0
-              ? 'Nenhuma instituição cadastrada ou vinculada ao seu perfil.'
+              ? isPartner
+                ? 'Nenhum cliente ou parceiro cadastrado ou vinculado ao seu perfil.'
+                : 'Nenhuma instituição cadastrada ou vinculada ao seu perfil.'
+              : isPartner
+              ? 'Nenhum cliente ou parceiro encontrado para os filtros aplicados.'
               : 'Nenhuma instituição encontrada para os filtros aplicados.'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {canCreateInstitution && institutions.length === 0
-              ? 'Clique em "Nova Instituição" para cadastrar o primeiro cliente.'
+              ? `Clique em "${labelNew}" para cadastrar o primeiro registro.`
               : 'Ajuste a busca ou solicite vinculação ao Master Admin.'}
           </p>
         </div>
@@ -349,7 +421,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
             return (
               <article
                 key={inst.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-[#00609e]/50"
+                className={`flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors ${accentBorderHover}`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -366,11 +438,17 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                         inst.status === 'ativo' ? 'text-emerald-700' : 'text-slate-400'
                       }`}
                     >
-                      {inst.status === 'ativo' ? 'Ativa' : 'Inativa'}
+                      {inst.status === 'ativo' ? (isPartner ? 'Ativo' : 'Ativa') : (isPartner ? 'Inativo' : 'Inativa')}
                     </span>
                   </div>
 
                   <dl className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 text-xs tabular-nums">
+                    {isPartner && inst.segmento && (
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Segmento</dt>
+                        <dd className="font-semibold text-[#0F4C5C]">{inst.segmento}</dd>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-2">
                       <dt className="text-slate-500">CNPJ</dt>
                       <dd className="font-mono font-medium text-slate-800">{inst.cnpj}</dd>
@@ -400,7 +478,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => handleOpenInstitution(inst)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer"
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-lg ${accentBg} px-3.5 text-xs font-semibold text-white ${accentHoverBg} cursor-pointer`}
                   >
                     Acessar Painel
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -411,8 +489,8 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditModal(inst)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-[#00609e] cursor-pointer"
-                        title="Editar instituição"
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 ${accentTextHover} cursor-pointer`}
+                        title={isPartner ? 'Editar cliente / parceiro' : 'Editar instituição'}
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
@@ -433,7 +511,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                           type="button"
                           onClick={() => setConfirmDelete(inst)}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                          title="Excluir instituição"
+                          title={isPartner ? 'Excluir cliente / parceiro' : 'Excluir instituição'}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -453,7 +531,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
           <div className="w-full max-w-2xl rounded-xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <h3 className="font-display text-base font-bold text-slate-900">
-                {form.id ? 'Editar Instituição' : 'Nova Instituição'}
+                {form.id ? labelEdit : labelNew}
               </h3>
               <button
                 type="button"
@@ -465,6 +543,24 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
             </div>
 
             <form onSubmit={(e) => void handleSave(e)} className="space-y-4 p-5">
+              {isPartner && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Segmento / Tipo de Relacionamento
+                  </label>
+                  <select
+                    value={form.segmento || PARTNER_SEGMENT_OPTIONS[0]}
+                    onChange={(e) => setForm({ ...form, segmento: e.target.value })}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    {PARTNER_SEGMENT_OPTIONS.map((seg) => (
+                      <option key={seg} value={seg}>
+                        {seg}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-slate-700">Nome Fantasia *</label>
@@ -473,7 +569,11 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                     type="text"
                     value={form.nome_fantasia}
                     onChange={(e) => setForm({ ...form, nome_fantasia: e.target.value })}
-                    placeholder="Ex.: Instituto de Saúde Santa Clara"
+                    placeholder={
+                      isPartner
+                        ? 'Ex.: Alpha Serviços Médicos'
+                        : 'Ex.: Instituto de Saúde Santa Clara'
+                    }
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
                   />
                 </div>
@@ -598,9 +698,9 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="h-9 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white hover:bg-[#004b7d] disabled:opacity-60 cursor-pointer"
+                  className={`h-9 rounded-lg ${accentBg} px-4 text-xs font-semibold text-white ${accentHoverBg} disabled:opacity-60 cursor-pointer`}
                 >
-                  {saving ? 'Salvando...' : 'Salvar Instituição'}
+                  {saving ? 'Salvando...' : labelSave}
                 </button>
               </div>
             </form>
@@ -613,12 +713,18 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
             <h3 className="font-display text-base font-bold text-slate-900">
-              {confirmToggle.status === 'ativo' ? 'Inativar instituição?' : 'Reativar instituição?'}
+              {confirmToggle.status === 'ativo'
+                ? isPartner
+                  ? 'Inativar cliente / parceiro?'
+                  : 'Inativar instituição?'
+                : isPartner
+                ? 'Reativar cliente / parceiro?'
+                : 'Reativar instituição?'}
             </h3>
             <p className="text-xs text-slate-600">
               {confirmToggle.status === 'ativo'
-                ? `A instituição "${confirmToggle.nome_fantasia}" será marcada como inativa/descadastrada. Nenhum documento, CND, município, contrato ou ofício será apagado, e a ação ficará registrada em auditoria.`
-                : `A instituição "${confirmToggle.nome_fantasia}" voltará a aparecer como ativa para os usuários autorizados.`}
+                ? `"${confirmToggle.nome_fantasia}" será marcado(a) como inativo(a)/descadastrado(a). Nenhum documento, CND, contrato ou ofício será apagado, e a ação ficará registrada em auditoria.`
+                : `"${confirmToggle.nome_fantasia}" voltará a aparecer como ativo(a) para os usuários autorizados.`}
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -646,7 +752,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md rounded-xl border border-red-200 bg-white p-5 shadow-2xl space-y-4">
             <h3 className="font-display text-base font-bold text-red-800">
-              Excluir instituição?
+              {isPartner ? 'Excluir cliente / parceiro?' : 'Excluir instituição?'}
             </h3>
             <p className="text-xs text-slate-600">
               Confirma a exclusão do registro principal de{' '}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Briefcase,
   Building2,
   Download,
   Edit3,
@@ -24,6 +25,7 @@ import {
 } from '../services/institutionFiles';
 import {
   INSTITUTION_DOCUMENT_CATEGORIES,
+  PARTNER_DOCUMENT_CATEGORIES,
   InstitutionBundle,
   deleteInstitutionCnd,
   deleteInstitutionDocument,
@@ -73,6 +75,18 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
   onToast,
   onInstitutionUpdated,
 }) => {
+  const isPartner = institution.entity_type === 'parceiro';
+  const docCategories = isPartner
+    ? PARTNER_DOCUMENT_CATEGORIES
+    : INSTITUTION_DOCUMENT_CATEGORIES;
+  const defaultDocCategory: InstitutionDocumentCategory = isPartner
+    ? 'Contrato Social'
+    : 'Estatuto Social';
+  const EntityIcon = isPartner ? Briefcase : Building2;
+  const accentBg = isPartner ? 'bg-[#0F4C5C]' : 'bg-[#00609e]';
+  const accentHoverBg = isPartner ? 'hover:bg-[#0B3A47]' : 'hover:bg-[#004b7d]';
+  const accentText = isPartner ? 'text-[#0F4C5C]' : 'text-[#00609e]';
+
   const [activeTab, setActiveTab] = useState<DetailTab>('documentos');
   const [loading, setLoading] = useState(true);
   const [bundle, setBundle] = useState<InstitutionBundle>({
@@ -128,7 +142,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
   const [docModalOpen, setDocModalOpen] = useState(false);
   const [editingDoc, setEditingDoc] = useState<InstitutionDocument | null>(null);
   const [docTitle, setDocTitle] = useState('');
-  const [docCategory, setDocCategory] = useState<InstitutionDocumentCategory>('Estatuto Social');
+  const [docCategory, setDocCategory] = useState<InstitutionDocumentCategory>(defaultDocCategory);
   const [docDate, setDocDate] = useState(getTodaySaoPauloIso());
   const [docVersion, setDocVersion] = useState('1.0');
   const [docDesc, setDocDesc] = useState('');
@@ -294,16 +308,21 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
             </button>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <Building2 className="h-4 w-4 text-[#00609e]" />
+                <EntityIcon className={`h-4 w-4 ${accentText}`} />
                 <h1 className="font-display text-xl font-bold text-slate-900">
                   {institution.nome_fantasia}
                 </h1>
+                {isPartner && institution.segmento && (
+                  <span className="rounded bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-[#0F4C5C]">
+                    {institution.segmento}
+                  </span>
+                )}
                 <span
                   className={`text-[11px] font-semibold ${
                     institution.status === 'ativo' ? 'text-emerald-700' : 'text-slate-400'
                   }`}
                 >
-                  · {institution.status === 'ativo' ? 'Ativa' : 'Inativa'}
+                  · {institution.status === 'ativo' ? (isPartner ? 'Ativo' : 'Ativa') : (isPartner ? 'Inativo' : 'Inativa')}
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-500 tabular-nums">
@@ -357,7 +376,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
                 onClick={() => setActiveTab(t.id)}
                 className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#00609e] text-white'
+                    ? `${accentBg} text-white`
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
@@ -396,7 +415,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
                 className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
               >
                 <option value="todos">Todas as categorias</option>
-                {INSTITUTION_DOCUMENT_CATEGORIES.map((cat) => (
+                {docCategories.map((cat) => (
                   <option key={cat} value={cat}>{cat}</option>
                 ))}
               </select>
@@ -407,14 +426,14 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
                 onClick={() => {
                   setEditingDoc(null);
                   setDocTitle('');
-                  setDocCategory('Estatuto Social');
+                  setDocCategory(defaultDocCategory);
                   setDocDate(getTodaySaoPauloIso());
                   setDocVersion('1.0');
                   setDocDesc('');
                   setDocFile(null);
                   setDocModalOpen(true);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer"
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg ${accentBg} px-3.5 text-xs font-semibold text-white ${accentHoverBg} cursor-pointer`}
               >
                 <Plus className="h-3.5 w-3.5" />
                 Novo Documento
@@ -824,7 +843,11 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
           <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <h3 className="font-display text-base font-bold text-slate-900">
-                {editingDoc ? 'Editar Documento' : 'Novo Documento Institucional'}
+                {editingDoc
+                  ? 'Editar Documento'
+                  : isPartner
+                  ? 'Novo Documento Empresarial'
+                  : 'Novo Documento Institucional'}
               </h3>
               <button type="button" onClick={() => setDocModalOpen(false)} className="cursor-pointer p-1">
                 <X className="h-4 w-4 text-slate-500" />
@@ -839,7 +862,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-700">Categoria *</label>
                   <select value={docCategory} onChange={(e) => setDocCategory(e.target.value as InstitutionDocumentCategory)} className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs">
-                    {INSTITUTION_DOCUMENT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {docCategories.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>

@@ -745,6 +745,8 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entity_type": { "type": "string", "enum": ["instituicao", "parceiro"], "maxLength": 20 },
+        "segmento": { "type": "string", "maxLength": 80 },
         "nome_fantasia": { "type": "string", "minLength": 1, "maxLength": 200 },
         "razao_social": { "type": "string", "minLength": 1, "maxLength": 220 },
         "cnpj": { "type": "string", "minLength": 11, "maxLength": 24 },
@@ -772,7 +774,22 @@
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "institution_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "titulo": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "categoria": { "type": "string", "enum": ["Estatuto Social", "Atas", "Diretoria", "Procurações", "CEBAS / Qualificações", "Outros"], "maxLength": 40 },
+        "categoria": {
+          "type": "string",
+          "enum": [
+            "Estatuto Social",
+            "Contrato Social",
+            "Cartão CNPJ",
+            "Atas",
+            "Diretoria",
+            "Procurações",
+            "CEBAS / Qualificações",
+            "Certificações / Licenças",
+            "Documentos Fiscais",
+            "Outros"
+          ],
+          "maxLength": 40
+        },
         "data_documento": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "versao": { "type": "string", "maxLength": 40 },
         "descricao": { "type": "string", "maxLength": 1500 },

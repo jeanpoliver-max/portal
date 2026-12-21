@@ -921,7 +921,14 @@ export const MasterAccessPanel: React.FC<MasterAccessPanelProps> = ({
                             }
                             className="rounded border-slate-300"
                           />
-                          <span className="text-slate-700">{inst.nome_fantasia}</span>
+                          <span className="text-slate-700">
+                            {inst.nome_fantasia}
+                            {inst.entity_type === 'parceiro' && (
+                              <span className="ml-1 text-[10px] font-semibold text-[#0F4C5C]">
+                                (Parceiro)
+                              </span>
+                            )}
+                          </span>
                         </label>
                       ))}
                       {institutionsList.length === 0 && (

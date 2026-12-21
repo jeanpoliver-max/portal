@@ -389,6 +389,8 @@ service cloud.firestore {
     // 3b. Validadores do Módulo Instituições
     function isValidInstitution(data, docId) {
       return isValidId(data.id) && data.id == docId
+        && (!('entity_type' in data) || (data.entity_type is string && data.entity_type in ['instituicao', 'parceiro']))
+        && (!('segmento' in data) || (data.segmento is string && data.segmento.size() <= 80))
         && data.nome_fantasia is string && data.nome_fantasia.size() >= 1 && data.nome_fantasia.size() <= 200
         && data.razao_social is string && data.razao_social.size() >= 1 && data.razao_social.size() <= 220
         && data.cnpj is string && data.cnpj.size() >= 11 && data.cnpj.size() <= 24
@@ -413,10 +415,14 @@ service cloud.firestore {
         && data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 200
         && data.categoria is string && data.categoria.size() <= 40 && data.categoria in [
           'Estatuto Social',
+          'Contrato Social',
+          'Cartão CNPJ',
           'Atas',
           'Diretoria',
           'Procurações',
           'CEBAS / Qualificações',
+          'Certificações / Licenças',
+          'Documentos Fiscais',
           'Outros'
         ]
         && isValidDateStr(data.data_documento)
@@ -1398,7 +1404,7 @@ service cloud.firestore {
           'status', 'cnd_alerta_dias_padrao', 'created_at', 'created_by_uid', 'created_by_nome', 'updated_at'
         ])
         && incoming().keys().hasOnly([
-          'id', 'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
+          'id', 'entity_type', 'segmento', 'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
           'status', 'cnd_alerta_dias_padrao', 'responsavel_legal', 'email_contato', 'telefone_contato',
           'observacoes', 'created_at', 'created_by_uid', 'created_by_nome', 'updated_at', 'updated_by_uid'
         ])
@@ -1410,7 +1416,7 @@ service cloud.firestore {
         && isValidInstitution(incoming(), institutionId)
         && (hasInstitutionPerm(institutionId, 'can_manage_institutions') || hasInstitutionPerm(institutionId, 'can_manage_cnds'))
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
+          'entity_type', 'segmento', 'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
           'status', 'cnd_alerta_dias_padrao', 'responsavel_legal', 'email_contato', 'telefone_contato',
           'observacoes', 'updated_at', 'updated_by_uid'
         ])

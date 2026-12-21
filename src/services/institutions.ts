@@ -21,6 +21,7 @@ import {
   InstitutionContractStatus,
   InstitutionDocument,
   InstitutionDocumentCategory,
+  InstitutionEntityType,
   InstitutionFileAttachment,
   InstitutionStatus,
   Municipality,
@@ -43,6 +44,30 @@ export const INSTITUTION_DOCUMENT_CATEGORIES: InstitutionDocumentCategory[] = [
   'Procurações',
   'CEBAS / Qualificações',
   'Outros',
+];
+
+export const PARTNER_DOCUMENT_CATEGORIES: InstitutionDocumentCategory[] = [
+  'Contrato Social',
+  'Cartão CNPJ',
+  'Atas',
+  'Diretoria',
+  'Procurações',
+  'Certificações / Licenças',
+  'Documentos Fiscais',
+  'Outros',
+];
+
+export const ALL_DOCUMENT_CATEGORIES: InstitutionDocumentCategory[] = Array.from(
+  new Set([...INSTITUTION_DOCUMENT_CATEGORIES, ...PARTNER_DOCUMENT_CATEGORIES])
+);
+
+export const PARTNER_SEGMENT_OPTIONS: string[] = [
+  'Cliente Privado',
+  'Parceiro Comercial',
+  'Fornecedor Estratégico',
+  'Prestador de Serviços',
+  'Empresa Coligada',
+  'Outro',
 ];
 
 export const MUNICIPALITY_STATUS_OPTIONS: MunicipalityStatus[] = [
@@ -200,6 +225,8 @@ function extractAttachment(raw: Record<string, unknown>, prefix = ''): Partial<I
 function hydrateInstitution(id: string, raw: Record<string, unknown>): Institution {
   return {
     id: String(raw.id || id),
+    entity_type: raw.entity_type === 'parceiro' ? 'parceiro' : 'instituicao',
+    segmento: raw.segmento ? String(raw.segmento) : undefined,
     nome_fantasia: String(raw.nome_fantasia || ''),
     razao_social: String(raw.razao_social || raw.nome_fantasia || ''),
     cnpj: String(raw.cnpj || ''),
@@ -224,7 +251,7 @@ function hydrateDocument(id: string, institutionId: string, raw: Record<string, 
     id: String(raw.id || id),
     institution_id: String(raw.institution_id || institutionId),
     titulo: String(raw.titulo || ''),
-    categoria: (INSTITUTION_DOCUMENT_CATEGORIES.includes(raw.categoria as InstitutionDocumentCategory)
+    categoria: (ALL_DOCUMENT_CATEGORIES.includes(raw.categoria as InstitutionDocumentCategory)
       ? raw.categoria
       : 'Outros') as InstitutionDocumentCategory,
     data_documento: String(raw.data_documento || getTodaySaoPauloIso()),
@@ -381,6 +408,8 @@ export async function listAuthorizedInstitutions(actor: PortalUser): Promise<Ins
 
 export interface UpsertInstitutionInput {
   id?: string;
+  entity_type?: InstitutionEntityType;
+  segmento?: string;
   nome_fantasia: string;
   razao_social: string;
   cnpj: string;
@@ -399,11 +428,17 @@ export async function saveInstitution(
   input: UpsertInstitutionInput
 ): Promise<Institution> {
   const isNew = !input.id;
-  const instId = input.id || cleanId('inst');
+  const entityType: InstitutionEntityType =
+    input.entity_type === 'parceiro' ? 'parceiro' : 'instituicao';
+  const instId = input.id || cleanId(entityType === 'parceiro' ? 'parc' : 'inst');
   const docRef = doc(db, 'institutions', instId);
+  const labelSingular = entityType === 'parceiro' ? 'Cliente / Parceiro' : 'Instituição';
+  const routePrefix = entityType === 'parceiro' ? '/clientes-parceiros' : '/instituicoes';
 
   try {
     const payload: Record<string, unknown> = {
+      entity_type: entityType,
+      segmento: clamp(input.segmento, 80),
       nome_fantasia: clamp(input.nome_fantasia, 200),
       razao_social: clamp(input.razao_social || input.nome_fantasia, 220),
       cnpj: clamp(input.cnpj, 24),
@@ -434,12 +469,12 @@ export async function saveInstitution(
       institution_id: instId,
       event_type: isNew ? 'RECORD_CREATED' : 'RECORD_UPDATED',
       target_project_or_unit: clamp(input.nome_fantasia, 160),
-      target_entity: 'institution',
+      target_entity: entityType === 'parceiro' ? 'partner' : 'institution',
       target_id: instId,
       action_summary: isNew
-        ? `Instituição cadastrada: ${input.nome_fantasia} (${input.cnpj}).`
-        : `Instituição atualizada: ${input.nome_fantasia} (status: ${input.status}).`,
-      route: `/instituicoes/${instId}`,
+        ? `${labelSingular} cadastrado(a): ${input.nome_fantasia} (${input.cnpj}).`
+        : `${labelSingular} atualizado(a): ${input.nome_fantasia} (status: ${input.status}).`,
+      route: `${routePrefix}/${instId}`,
     });
 
     const snap = await getDoc(docRef);
@@ -455,6 +490,9 @@ export async function toggleInstitutionStatus(
 ): Promise<Institution> {
   const nextStatus: InstitutionStatus = institution.status === 'ativo' ? 'inativo' : 'ativo';
   const docRef = doc(db, 'institutions', institution.id);
+  const isPartner = institution.entity_type === 'parceiro';
+  const labelSingular = isPartner ? 'Cliente / Parceiro' : 'Instituição';
+  const routePrefix = isPartner ? '/clientes-parceiros' : '/instituicoes';
   try {
     await updateDoc(docRef, {
       status: nextStatus,
@@ -466,13 +504,13 @@ export async function toggleInstitutionStatus(
       institution_id: institution.id,
       event_type: 'RECORD_UPDATED',
       target_project_or_unit: institution.nome_fantasia,
-      target_entity: 'institution',
+      target_entity: isPartner ? 'partner' : 'institution',
       target_id: institution.id,
       action_summary:
         nextStatus === 'inativo'
-          ? `Instituição inativada/descadastrada: ${institution.nome_fantasia}.`
-          : `Instituição reativada: ${institution.nome_fantasia}.`,
-      route: `/instituicoes/${institution.id}`,
+          ? `${labelSingular} inativado(a)/descadastrado(a): ${institution.nome_fantasia}.`
+          : `${labelSingular} reativado(a): ${institution.nome_fantasia}.`,
+      route: `${routePrefix}/${institution.id}`,
     });
     const snap = await getDoc(docRef);
     return hydrateInstitution(institution.id, snap.data() as Record<string, unknown>);
