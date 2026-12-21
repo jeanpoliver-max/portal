@@ -294,6 +294,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   // --- Form 6: Contratos ---
   const conFormRef = useRef<HTMLFormElement | null>(null);
   const [conEditId, setConEditId] = useState<string | null>(null);
+  const [conViewFilter, setConViewFilter] = useState<'ativos' | 'inativos' | 'todos'>('ativos');
   const [conNumeroContrato, setConNumeroContrato] = useState('');
   const [conCategoria, setConCategoria] = useState('');
   const [conNomeFantasia, setConNomeFantasia] = useState('');
@@ -602,6 +603,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     () => getSupersededContractIds(contratosList),
     [contratosList]
   );
+  const contractFilterStats = useMemo(() => {
+    const isInactive = (c: ContratoUnidade) =>
+      supersededContractIds.has(c.id) || isClosedHistoricalContract(c);
+    const ativos = contratosList.filter((c) => !isInactive(c)).length;
+    const inativos = contratosList.length - ativos;
+    return { ativos, inativos, todos: contratosList.length };
+  }, [contratosList, supersededContractIds]);
+  const filteredContratosList = useMemo(() => {
+    const isInactive = (c: ContratoUnidade) =>
+      supersededContractIds.has(c.id) || isClosedHistoricalContract(c);
+    return [...contratosList]
+      .filter((c) => {
+        const inactive = isInactive(c);
+        if (conViewFilter === 'ativos') return !inactive;
+        if (conViewFilter === 'inativos') return inactive;
+        return true;
+      })
+      .sort((a, b) => {
+        const aHist = isInactive(a);
+        const bHist = isInactive(b);
+        if (aHist !== bHist) return aHist ? 1 : -1;
+        if (Boolean(a.prazo_indeterminado) !== Boolean(b.prazo_indeterminado)) {
+          return a.prazo_indeterminado ? 1 : -1;
+        }
+        return a.data_fim.localeCompare(b.data_fim);
+      });
+  }, [contratosList, supersededContractIds, conViewFilter]);
   const motherCandidates = useMemo(
     () => contratosList.filter((c) => !c.contrato_mae_id && c.id !== conEditId),
     [contratosList, conEditId]
@@ -3360,42 +3388,78 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </form>
 
-          <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
-                  <th className="px-3 py-3 whitespace-nowrap">Marcador</th>
-                  <th className="min-w-[190px] px-3 py-3">Nº / Nome Fantasia</th>
-                  <th className="px-3 py-3 whitespace-nowrap">CNPJ</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Valor</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Vigência</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Linhagem</th>
-                  <th className="sticky right-0 z-10 border-l border-slate-200 bg-slate-50 px-3 py-3 text-right whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(15,23,42,0.12)]">
-                    Ações
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 tabular-nums">
-                {contratosList.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                      Nenhum contrato cadastrado para esta unidade.
-                    </td>
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                <span className="font-semibold text-slate-900">
+                  Contratos cadastrados
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-emerald-600" />
+                  Verde (&gt;20d)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  Amarelo (11–20d)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-red-600" />
+                  Vermelho (≤10d ou vencido)
+                </span>
+              </div>
+
+              <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                {(
+                  [
+                    { id: 'ativos', label: `Ativos (${contractFilterStats.ativos})` },
+                    { id: 'inativos', label: `Inativos / Encerrados (${contractFilterStats.inativos})` },
+                    { id: 'todos', label: `Todos (${contractFilterStats.todos})` },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setConViewFilter(opt.id)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                      conViewFilter === opt.id
+                        ? 'bg-[#00609e] text-white'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                    <th className="px-3 py-3 whitespace-nowrap">Marcador</th>
+                    <th className="min-w-[190px] px-3 py-3">Nº / Nome Fantasia</th>
+                    <th className="px-3 py-3 whitespace-nowrap">CNPJ</th>
+                    <th className="px-3 py-3 text-right whitespace-nowrap">Valor</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Vigência</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Linhagem</th>
+                    <th className="sticky right-0 z-10 border-l border-slate-200 bg-slate-50 px-3 py-3 text-right whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(15,23,42,0.12)]">
+                      Ações
+                    </th>
                   </tr>
-                ) : (
-                  [...contratosList]
-                    .sort((a, b) => {
-                      const aHist =
-                        supersededContractIds.has(a.id) || isClosedHistoricalContract(a);
-                      const bHist =
-                        supersededContractIds.has(b.id) || isClosedHistoricalContract(b);
-                      if (aHist !== bHist) return aHist ? 1 : -1;
-                      if (Boolean(a.prazo_indeterminado) !== Boolean(b.prazo_indeterminado)) {
-                        return a.prazo_indeterminado ? 1 : -1;
-                      }
-                      return a.data_fim.localeCompare(b.data_fim);
-                    })
-                    .map((item) => {
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {filteredContratosList.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                        {conViewFilter === 'inativos'
+                          ? 'Nenhum contrato inativo, distratado ou renovado nesta unidade.'
+                          : conViewFilter === 'ativos'
+                          ? 'Nenhum contrato ativo encontrado nesta unidade.'
+                          : 'Nenhum contrato cadastrado para esta unidade.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredContratosList.map((item) => {
                       const isSup = supersededContractIds.has(item.id);
                       const isClosed = isClosedHistoricalContract(item);
                       const isHist = isSup || isClosed;
@@ -3558,9 +3622,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         </tr>
                       );
                     })
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

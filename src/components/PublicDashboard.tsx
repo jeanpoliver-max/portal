@@ -1169,6 +1169,14 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
     ? chartOverrides[chartTopicKey] ?? defaultChartType
     : 'table';
 
+  const contractCounts = useMemo(() => {
+    const isHist = (c: ContratoUnidade) =>
+      viewModel.supersededContractIds.has(c.id) || isClosedHistoricalContract(c);
+    const ativos = viewModel.contratosFiltered.filter((c) => !isHist(c)).length;
+    const inativos = viewModel.contratosFiltered.length - ativos;
+    return { ativos, inativos, todos: viewModel.contratosFiltered.length };
+  }, [viewModel.contratosFiltered, viewModel.supersededContractIds]);
+
   const displayedContratos = useMemo(() => {
     const isHist = (c: ContratoUnidade) =>
       viewModel.supersededContractIds.has(c.id) || isClosedHistoricalContract(c);
@@ -1502,12 +1510,12 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
               <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
                 {(
                   [
-                    { id: 'ativos', label: 'Ativos' },
+                    { id: 'ativos', label: `Ativos (${contractCounts.ativos})` },
                     { id: 'verde', label: 'Verde' },
                     { id: 'amarelo', label: 'Amarelo (20d)' },
                     { id: 'vermelho', label: 'Vermelho (10d)' },
-                    { id: 'historico', label: 'Histórico / Encerrados' },
-                    { id: 'todos', label: 'Todos' },
+                    { id: 'historico', label: `Inativos / Encerrados (${contractCounts.inativos})` },
+                    { id: 'todos', label: `Todos (${contractCounts.todos})` },
                   ] as const
                 ).map((item) => (
                   <button
