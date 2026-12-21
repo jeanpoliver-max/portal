@@ -1435,7 +1435,7 @@ service cloud.firestore {
       // 9.1 Documentos Institucionais
       match /documents/{docId} {
         allow get: if isValidId(institutionId) && isValidId(docId) && hasInstitutionAccess(institutionId);
-        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow list: if isValidId(institutionId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().institution_id == institutionId));
         allow create: if isValidId(institutionId) && isValidId(docId)
           && (hasInstitutionPerm(institutionId, 'can_manage_documents') || hasInstitutionPerm(institutionId, 'can_upload'))
           && incoming().keys().hasAll([
@@ -1480,7 +1480,7 @@ service cloud.firestore {
       // 9.2 CNDs e Certidões com Histórico de Renovação
       match /cnds/{cndId} {
         allow get: if isValidId(institutionId) && isValidId(cndId) && hasInstitutionAccess(institutionId);
-        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow list: if isValidId(institutionId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().institution_id == institutionId));
         allow create: if isValidId(institutionId) && isValidId(cndId)
           && (hasInstitutionPerm(institutionId, 'can_manage_cnds') || hasInstitutionPerm(institutionId, 'can_upload'))
           && incoming().keys().hasAll([
@@ -1529,7 +1529,7 @@ service cloud.firestore {
       // 9.3 Municípios
       match /municipalities/{municipalityId} {
         allow get: if isValidId(institutionId) && isValidId(municipalityId) && hasInstitutionAccess(institutionId);
-        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow list: if isValidId(institutionId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().institution_id == institutionId));
         allow create: if isValidId(institutionId) && isValidId(municipalityId)
           && hasInstitutionPerm(institutionId, 'can_manage_municipalities')
           && incoming().keys().hasAll([
@@ -1577,7 +1577,7 @@ service cloud.firestore {
       // 9.4 Contratos por Município
       match /contracts/{contractId} {
         allow get: if isValidId(institutionId) && isValidId(contractId) && hasInstitutionAccess(institutionId);
-        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow list: if isValidId(institutionId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().institution_id == institutionId));
         allow create: if isValidId(institutionId) && isValidId(contractId)
           && hasInstitutionPerm(institutionId, 'can_manage_contracts')
           && incoming().keys().hasAll([
@@ -1627,7 +1627,7 @@ service cloud.firestore {
       // 9.5 Ofícios por Município / Contrato
       match /official_letters/{letterId} {
         allow get: if isValidId(institutionId) && isValidId(letterId) && hasInstitutionAccess(institutionId);
-        allow list: if isValidId(institutionId) && hasInstitutionAccess(institutionId) && existing().institution_id == institutionId;
+        allow list: if isValidId(institutionId) && (isMasterAdmin() || (hasInstitutionAccess(institutionId) && existing().institution_id == institutionId));
         allow create: if isValidId(institutionId) && isValidId(letterId)
           && hasInstitutionPerm(institutionId, 'can_manage_letters')
           && incoming().keys().hasAll([
@@ -1692,9 +1692,9 @@ service cloud.firestore {
         allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
           && canReadUnitScoped(institutionId, unitId);
         allow list: if isValidId(institutionId) && isValidId(unitId)
-          && canReadUnitScoped(institutionId, unitId)
-          && existing().institution_id == institutionId
-          && existing().unit_id == unitId;
+          && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId)
+            && existing().institution_id == institutionId
+            && existing().unit_id == unitId));
         allow create: if isValidId(institutionId) && isValidId(unitId) && isValidId(expenseId)
           && canEditUnitExpense(institutionId, unitId)
           && incoming().keys().hasAll([
@@ -1748,9 +1748,9 @@ service cloud.firestore {
         allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
           && canReadUnitScoped(institutionId, unitId);
         allow list: if isValidId(institutionId) && isValidId(unitId)
-          && canReadUnitScoped(institutionId, unitId)
-          && existing().institution_id == institutionId
-          && existing().unit_id == unitId;
+          && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId)
+            && existing().institution_id == institutionId
+            && existing().unit_id == unitId));
         allow create: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
           && canEditUnitReport(institutionId, unitId)
           && incoming().keys().hasAll([

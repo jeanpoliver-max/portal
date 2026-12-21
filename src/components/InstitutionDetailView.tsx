@@ -5,6 +5,7 @@ import {
   Building2,
   Download,
   Edit3,
+  Eye,
   FileCheck2,
   FileText,
   History,
@@ -20,6 +21,7 @@ import {
 import { recordAuditEvent } from '../services/auditLogs';
 import {
   downloadInstitutionAttachment,
+  fetchInstitutionAttachmentBlob,
   formatFileSize,
   validateInstitutionFile,
 } from '../services/institutionFiles';
@@ -103,13 +105,18 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
     [portalUser, institution.id]
   );
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
       const data = await loadInstitutionBundle(institution.id);
       setBundle(data);
-    } catch {
-      onToast('Não foi possível carregar os registros desta instituição.');
+    } catch (err) {
+      console.error('Erro ao carregar dados da instituição/parceiro:', err);
+      onToast(
+        err instanceof Error && err.message
+          ? `Não foi possível carregar os registros: ${err.message}`
+          : 'Não foi possível carregar os registros desta instituição.'
+      );
     } finally {
       setLoading(false);
     }
@@ -148,6 +155,54 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
   const [docDesc, setDocDesc] = useState('');
   const [docFile, setDocFile] = useState<File | null>(null);
   const [docConfirmDel, setDocConfirmDel] = useState<InstitutionDocument | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<InstitutionDocument | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewMime, setPreviewMime] = useState<string>('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const closePreview = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setPreviewMime('');
+    setPreviewError(null);
+    setPreviewDoc(null);
+  };
+
+  const openDocPreview = async (d: InstitutionDocument) => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setPreviewError(null);
+    setPreviewMime(d.file_type || '');
+    setPreviewDoc(d);
+    setPreviewLoading(true);
+    try {
+      const res = await fetchInstitutionAttachmentBlob({
+        institutionId: institution.id,
+        subcollection: 'documents',
+        docId: d.id,
+        attachment: d,
+      });
+      const url = URL.createObjectURL(res.blob);
+      setPreviewMime(res.mimeType || d.file_type || 'application/octet-stream');
+      setPreviewUrl(url);
+    } catch (err) {
+      console.error('Falha ao visualizar documento:', err);
+      setPreviewError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível carregar a visualização deste arquivo.'
+      );
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
 
   // ============================================================
   // State: CNDs
@@ -208,7 +263,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
     }
     setSaving(true);
     try {
-      await saveInstitutionDocument(portalUser, institution, {
+      const savedDoc = await saveInstitutionDocument(portalUser, institution, {
         id: editingDoc?.id,
         titulo: docTitle,
         categoria: docCategory,
@@ -218,9 +273,29 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
         file: docFile,
         existingDoc: editingDoc,
       });
-      await loadData();
+      setBundle((prev) => {
+        const others = prev.documents.filter((d) => d.id !== savedDoc.id);
+        const nextDocs = [savedDoc, ...others].sort(
+          (a, b) =>
+            (b.data_documento || '').localeCompare(a.data_documento || '') ||
+            (b.created_at || '').localeCompare(a.created_at || '')
+        );
+        return { ...prev, documents: nextDocs };
+      });
+      if (docCategoryFilter !== 'todos' && docCategoryFilter !== savedDoc.categoria) {
+        setDocCategoryFilter('todos');
+      }
+      if (docSearch.trim()) {
+        const q = docSearch.trim().toLowerCase();
+        const matches =
+          savedDoc.titulo.toLowerCase().includes(q) ||
+          savedDoc.categoria.toLowerCase().includes(q) ||
+          (savedDoc.descricao || '').toLowerCase().includes(q);
+        if (!matches) setDocSearch('');
+      }
       setDocModalOpen(false);
       onToast(editingDoc ? 'Documento atualizado.' : 'Documento adicionado com sucesso.');
+      await loadData();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Erro ao salvar documento.');
     } finally {
@@ -480,34 +555,44 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           {d.file_name && perms.can_download && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await downloadInstitutionAttachment({
-                                    institutionId: institution.id,
-                                    subcollection: 'documents',
-                                    docId: d.id,
-                                    attachment: d,
-                                  });
-                                  await recordAuditEvent({
-                                    actor: portalUser,
-                                    institution_id: institution.id,
-                                    event_type: 'FILE_DOWNLOAD',
-                                    target_project_or_unit: institution.nome_fantasia,
-                                    target_entity: 'institution_document',
-                                    target_id: d.id,
-                                    action_summary: `Download de documento ${d.titulo} (${d.file_name}).`,
-                                  });
-                                } catch {
-                                  onToast('Falha ao baixar arquivo.');
-                                }
-                              }}
-                              className="rounded border border-slate-200 p-1.5 text-slate-600 hover:text-[#00609e] cursor-pointer"
-                              title="Baixar arquivo"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void openDocPreview(d)}
+                                className="rounded border border-slate-200 p-1.5 text-slate-600 hover:text-[#00609e] cursor-pointer"
+                                title="Visualizar arquivo"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await downloadInstitutionAttachment({
+                                      institutionId: institution.id,
+                                      subcollection: 'documents',
+                                      docId: d.id,
+                                      attachment: d,
+                                    });
+                                    await recordAuditEvent({
+                                      actor: portalUser,
+                                      institution_id: institution.id,
+                                      event_type: 'FILE_DOWNLOAD',
+                                      target_project_or_unit: institution.nome_fantasia,
+                                      target_entity: 'institution_document',
+                                      target_id: d.id,
+                                      action_summary: `Download de documento ${d.titulo} (${d.file_name}).`,
+                                    });
+                                  } catch {
+                                    onToast('Falha ao baixar arquivo.');
+                                  }
+                                }}
+                                className="rounded border border-slate-200 p-1.5 text-slate-600 hover:text-[#00609e] cursor-pointer"
+                                title="Baixar arquivo"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </button>
+                            </>
                           )}
                           {(perms.can_manage_documents || perms.can_upload) && (
                             <button
@@ -1031,6 +1116,82 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
               >
                 Excluir
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal de Visualização de Documento */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <div className="min-w-0 pr-4">
+                <h3 className="truncate font-display text-sm font-bold text-slate-900">
+                  {previewDoc.titulo}
+                </h3>
+                <p className="truncate text-[11px] text-slate-500">
+                  {previewDoc.file_name} · {formatFileSize(previewDoc.file_size)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await downloadInstitutionAttachment({
+                        institutionId: institution.id,
+                        subcollection: 'documents',
+                        docId: previewDoc.id,
+                        attachment: previewDoc,
+                      });
+                    } catch {
+                      onToast('Falha ao baixar arquivo.');
+                    }
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Baixar
+                </button>
+                <button
+                  type="button"
+                  onClick={closePreview}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                  title="Fechar"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-100 p-4">
+              {previewLoading ? (
+                <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                  Carregando visualização do documento...
+                </div>
+              ) : previewError ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+                  <p className="max-w-md text-xs text-red-700">{previewError}</p>
+                </div>
+              ) : previewUrl && (previewMime.includes('pdf') || (previewDoc.file_name || '').toLowerCase().endsWith('.pdf')) ? (
+                <iframe
+                  src={previewUrl}
+                  title={previewDoc.titulo}
+                  className="h-full w-full rounded-lg border border-slate-200 bg-white"
+                />
+              ) : previewUrl && previewMime.startsWith('image/') ? (
+                <div className="flex h-full items-center justify-center">
+                  <img
+                    src={previewUrl}
+                    alt={previewDoc.titulo}
+                    className="max-h-full max-w-full rounded-lg border border-slate-200 bg-white object-contain shadow-sm"
+                  />
+                </div>
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-xs text-slate-600">
+                  <p>Pré-visualização direta disponível apenas para PDF e imagens (JPG/PNG).</p>
+                  <p className="text-slate-500">Use o botão <strong>Baixar</strong> acima para abrir este arquivo no seu computador.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>

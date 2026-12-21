@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../firebase';
@@ -552,20 +553,34 @@ export interface InstitutionBundle {
 
 export async function loadInstitutionBundle(institutionId: string): Promise<InstitutionBundle> {
   const [docsSnap, cndsSnap, munSnap, ctrSnap, letSnap] = await Promise.all([
-    getDocs(query(collection(db, 'institutions', institutionId, 'documents'), orderBy('data_documento', 'desc'), limit(200))),
-    getDocs(query(collection(db, 'institutions', institutionId, 'cnds'), orderBy('data_vencimento', 'asc'), limit(250))),
-    getDocs(query(collection(db, 'institutions', institutionId, 'municipalities'), orderBy('nome', 'asc'), limit(200))),
-    getDocs(query(collection(db, 'institutions', institutionId, 'contracts'), orderBy('data_fim', 'asc'), limit(200))),
-    getDocs(query(collection(db, 'institutions', institutionId, 'official_letters'), orderBy('data_emissao', 'desc'), limit(250))),
+    getDocs(query(collection(db, 'institutions', institutionId, 'documents'), where('institution_id', '==', institutionId), limit(200))),
+    getDocs(query(collection(db, 'institutions', institutionId, 'cnds'), where('institution_id', '==', institutionId), limit(250))),
+    getDocs(query(collection(db, 'institutions', institutionId, 'municipalities'), where('institution_id', '==', institutionId), limit(200))),
+    getDocs(query(collection(db, 'institutions', institutionId, 'contracts'), where('institution_id', '==', institutionId), limit(200))),
+    getDocs(query(collection(db, 'institutions', institutionId, 'official_letters'), where('institution_id', '==', institutionId), limit(250))),
   ]);
 
-  return {
-    documents: docsSnap.docs.map((d) => hydrateDocument(d.id, institutionId, d.data() as Record<string, unknown>)),
-    cnds: cndsSnap.docs.map((d) => hydrateCnd(d.id, institutionId, d.data() as Record<string, unknown>)),
-    municipalities: munSnap.docs.map((d) => hydrateMunicipality(d.id, institutionId, d.data() as Record<string, unknown>)),
-    contracts: ctrSnap.docs.map((d) => hydrateContract(d.id, institutionId, d.data() as Record<string, unknown>)),
-    letters: letSnap.docs.map((d) => hydrateOfficialLetter(d.id, institutionId, d.data() as Record<string, unknown>)),
-  };
+  const documents = docsSnap.docs
+    .map((d) => hydrateDocument(d.id, institutionId, d.data() as Record<string, unknown>))
+    .sort((a, b) => (b.data_documento || '').localeCompare(a.data_documento || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+
+  const cnds = cndsSnap.docs
+    .map((d) => hydrateCnd(d.id, institutionId, d.data() as Record<string, unknown>))
+    .sort((a, b) => (a.data_vencimento || '').localeCompare(b.data_vencimento || ''));
+
+  const municipalities = munSnap.docs
+    .map((d) => hydrateMunicipality(d.id, institutionId, d.data() as Record<string, unknown>))
+    .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+
+  const contracts = ctrSnap.docs
+    .map((d) => hydrateContract(d.id, institutionId, d.data() as Record<string, unknown>))
+    .sort((a, b) => (a.data_fim || '').localeCompare(b.data_fim || ''));
+
+  const letters = letSnap.docs
+    .map((d) => hydrateOfficialLetter(d.id, institutionId, d.data() as Record<string, unknown>))
+    .sort((a, b) => (b.data_emissao || '').localeCompare(a.data_emissao || ''));
+
+  return { documents, cnds, municipalities, contracts, letters };
 }
 
 // --- Institutional Documents ---

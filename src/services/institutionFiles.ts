@@ -232,35 +232,21 @@ export async function uploadInstitutionAttachment(
   }
 }
 
-export async function downloadInstitutionAttachment(params: {
+export async function fetchInstitutionAttachmentBlob(params: {
   institutionId: string;
   subcollection: InstitutionFirestoreSubcollection;
   docId: string;
   attachment: InstitutionFileAttachment;
   partSubcollection?: 'arquivo_partes' | 'proof_partes';
-  openInNewTab?: boolean;
-}): Promise<void> {
+}): Promise<{ blob: Blob; fileName: string; mimeType: string }> {
   const { attachment } = params;
   const fileName = attachment.file_name || 'documento.pdf';
   const mimeType = attachment.file_type || 'application/pdf';
 
   if (attachment.storage_mode === 'storage' && attachment.storage_path) {
     const storageRef = ref(storage, attachment.storage_path);
-    try {
-      const blob = await getBlob(storageRef);
-      triggerBrowserDownload(blob, fileName);
-      return;
-    } catch {
-      const url = await getDownloadURL(storageRef);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      return;
-    }
+    const blob = await getBlob(storageRef);
+    return { blob, fileName, mimeType: blob.type || mimeType };
   }
 
   // Fallback: ler partes Base64 isoladas do Firestore
@@ -278,8 +264,40 @@ export async function downloadInstitutionAttachment(params: {
     throw new Error('Nenhum conteúdo de arquivo encontrado para este registro.');
   }
   const base64 = snap.docs.map((d) => String(d.data().conteudo || '')).join('');
-  const blob = base64ToBlob(base64, mimeType);
-  triggerBrowserDownload(blob, fileName);
+  return { blob: base64ToBlob(base64, mimeType), fileName, mimeType };
+}
+
+export async function downloadInstitutionAttachment(params: {
+  institutionId: string;
+  subcollection: InstitutionFirestoreSubcollection;
+  docId: string;
+  attachment: InstitutionFileAttachment;
+  partSubcollection?: 'arquivo_partes' | 'proof_partes';
+  openInNewTab?: boolean;
+}): Promise<void> {
+  const { attachment } = params;
+  const fileName = attachment.file_name || 'documento.pdf';
+
+  if (attachment.storage_mode === 'storage' && attachment.storage_path) {
+    try {
+      const result = await fetchInstitutionAttachmentBlob(params);
+      triggerBrowserDownload(result.blob, result.fileName);
+      return;
+    } catch {
+      const url = await getDownloadURL(ref(storage, attachment.storage_path));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+  }
+
+  const result = await fetchInstitutionAttachmentBlob(params);
+  triggerBrowserDownload(result.blob, result.fileName);
 }
 
 export async function deleteInstitutionAttachment(params: {

@@ -314,9 +314,16 @@ export async function listUnitFinancialExpenses(
   unitId: string
 ): Promise<FinancialExpense[]> {
   const snap = await getDocs(
-    query(expensesColRef(institutionId, unitId), orderBy('data_lancamento', 'desc'), limit(500))
+    query(
+      expensesColRef(institutionId, unitId),
+      where('institution_id', '==', institutionId),
+      where('unit_id', '==', unitId),
+      limit(500)
+    )
   );
-  return snap.docs.map((d) => mapExpenseDoc(d.id, d.data() as Record<string, unknown>));
+  return snap.docs
+    .map((d) => mapExpenseDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => (b.data_lancamento || '').localeCompare(a.data_lancamento || ''));
 }
 
 async function uploadExpenseFile(params: {
@@ -606,9 +613,16 @@ export async function listUnitActivityReports(
   unitId: string
 ): Promise<ActivityReport[]> {
   const snap = await getDocs(
-    query(reportsColRef(institutionId, unitId), orderBy('competencia', 'desc'), limit(120))
+    query(
+      reportsColRef(institutionId, unitId),
+      where('institution_id', '==', institutionId),
+      where('unit_id', '==', unitId),
+      limit(120)
+    )
   );
-  return snap.docs.map((d) => mapReportDoc(d.id, d.data() as Record<string, unknown>));
+  return snap.docs
+    .map((d) => mapReportDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => (b.competencia || '').localeCompare(a.competencia || ''));
 }
 
 export async function uploadActivityReportAttachment(params: {
