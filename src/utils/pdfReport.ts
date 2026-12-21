@@ -37,6 +37,32 @@ export interface PdfReportPayload {
   tableRows: (string | number)[][];
   tableTitle: string;
   chartContainerEl: HTMLElement | null;
+  fileNameSuffix?: string;
+}
+
+export type ContractPdfScope =
+  | 'ativos'
+  | 'inativos'
+  | 'todos'
+  | 'verde'
+  | 'amarelo'
+  | 'vermelho';
+
+export function getContractPdfScopeLabel(scope: ContractPdfScope): string {
+  switch (scope) {
+    case 'ativos':
+      return 'Ativos';
+    case 'inativos':
+      return 'Inativos / Encerrados';
+    case 'verde':
+      return 'Ativos — Verde (> 20d)';
+    case 'amarelo':
+      return 'Ativos — Amarelo (11 a 20d)';
+    case 'vermelho':
+      return 'Ativos — Vermelho (até 10d / venc.)';
+    case 'todos':
+      return 'Todos';
+  }
 }
 
 interface CapturedChartImage {
@@ -158,38 +184,58 @@ export async function generateDashboardPdfReport(payload: PdfReportPayload): Pro
   const margin = 14;
   const contentWidth = pageWidth - margin * 2;
 
-  // Header Banner
+  // Header Banner (3 stacked rows — prevents horizontal text overlap)
+  const bannerHeight = 33;
   doc.setFillColor(0, 96, 158); // #00609e Hemera institutional blue
-  doc.rect(0, 0, pageWidth, 28, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text(payload.unidadeNome, margin, 11);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(
-    `${payload.gestoraNome}  |  ${payload.municipio}  |  Relatório Executivo de Indicadores`,
-    margin,
-    17
-  );
+  doc.rect(0, 0, pageWidth, bannerHeight, 'F');
 
   const nowStr = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
     timeStyle: 'short',
   }).format(new Date());
-  doc.setFontSize(8.5);
-  doc.text(`Gerado em: ${nowStr}`, pageWidth - margin, 11, { align: 'right' });
-  doc.text(`Módulo: ${payload.topicTitle}`, pageWidth - margin, 17, { align: 'right' });
 
-  let cursorY = 35;
+  // Row 1: Unit name (left, clamped) + Timestamp (right)
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  const rightReserve = 50;
+  const unitTitleLine =
+    doc.splitTextToSize(payload.unidadeNome, contentWidth - rightReserve)[0] ||
+    payload.unidadeNome;
+  doc.text(unitTitleLine, margin, 10.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(224, 242, 254);
+  doc.text(`Gerado em: ${nowStr}`, pageWidth - margin, 10.5, { align: 'right' });
+
+  // Row 2: Gestora | Município (full width, clamped)
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(224, 242, 254);
+  const subtitleText = `${payload.gestoraNome}  |  ${payload.municipio}`;
+  const subtitleLine =
+    doc.splitTextToSize(subtitleText, contentWidth)[0] || subtitleText;
+  doc.text(subtitleLine, margin, 18);
+
+  // Row 3: Report label + Module (full width, clamped — never collides with Row 2)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(255, 255, 255);
+  const moduleText = `Relatório Executivo  |  Módulo: ${payload.topicTitle}`;
+  const moduleLine =
+    doc.splitTextToSize(moduleText, contentWidth)[0] || moduleText;
+  doc.text(moduleLine, margin, 25.5);
+
+  let cursorY = bannerHeight + 8;
 
   // Module Title + Active Filters Strip
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text(payload.topicTitle, margin, cursorY);
+  doc.setFontSize(12.5);
+  const sectionTitleLine =
+    doc.splitTextToSize(payload.topicTitle, contentWidth)[0] || payload.topicTitle;
+  doc.text(sectionTitleLine, margin, cursorY);
   cursorY += 5.5;
 
   const filterLines = describeActiveFilters(payload.filters, payload.sazonalidades);
@@ -363,8 +409,9 @@ export async function generateDashboardPdfReport(payload: PdfReportPayload): Pro
   }
 
   const fileSlug = payload.topicId.replace(/_/g, '-');
+  const suffixPart = payload.fileNameSuffix ? `-${payload.fileNameSuffix}` : '';
   const dateSuffix = new Date().toISOString().slice(0, 10);
-  doc.save(`relatorio-upa-${fileSlug}-${dateSuffix}.pdf`);
+  doc.save(`relatorio-upa-${fileSlug}${suffixPart}-${dateSuffix}.pdf`);
 }
 
 export function buildContractsPdfPayload(params: {
@@ -375,6 +422,7 @@ export function buildContractsPdfPayload(params: {
   filters: FilterState;
   sazonalidades: Sazonalidade[];
   includeRenewedHistory?: boolean;
+  scopeMode?: ContractPdfScope;
 }): PdfReportPayload {
   const {
     unidadeNome,
@@ -386,13 +434,27 @@ export function buildContractsPdfPayload(params: {
     includeRenewedHistory = true,
   } = params;
 
+  const effectiveScope: ContractPdfScope =
+    params.scopeMode ?? (includeRenewedHistory ? 'todos' : 'ativos');
+  const scopeLabel = getContractPdfScopeLabel(effectiveScope);
+
+  // Always compute supersededIds on the FULL contract list so isolated exports
+  // (e.g. only "Inativos") still label superseded renewals accurately.
   const supersededIds = getSupersededContractIds(contratos);
   const isHistorical = (c: ContratoUnidade) =>
     supersededIds.has(c.id) || isClosedHistoricalContract(c);
 
   const activeContracts = contratos.filter((c) => !isHistorical(c));
-  const historicalCount = contratos.length - activeContracts.length;
-  const listForReport = includeRenewedHistory ? contratos : activeContracts;
+  const historicalContracts = contratos.filter((c) => isHistorical(c));
+
+  const listForReport = contratos.filter((c) => {
+    const hist = isHistorical(c);
+    if (effectiveScope === 'todos') return true;
+    if (effectiveScope === 'inativos') return hist;
+    if (hist) return false;
+    if (effectiveScope === 'ativos') return true;
+    return evaluateContractStatus(c).nivel === effectiveScope;
+  });
 
   const sorted = [...listForReport].sort((a, b) => {
     const aHist = isHistorical(a);
@@ -409,7 +471,9 @@ export function buildContractsPdfPayload(params: {
   let vermelhoCount = 0;
   let valorAtivoTotal = 0;
 
-  activeContracts.forEach((c) => {
+  const activeBasis =
+    effectiveScope === 'inativos' ? [] : sorted.filter((c) => !isHistorical(c));
+  activeBasis.forEach((c) => {
     valorAtivoTotal += c.valor || 0;
     const exp = evaluateContractStatus(c);
     if (exp.nivel === 'verde') verdeCount++;
@@ -417,28 +481,132 @@ export function buildContractsPdfPayload(params: {
     else vermelhoCount++;
   });
 
-  const kpis: PdfReportKpi[] = [
-    {
-      label: 'Contratos Ativos',
-      value: formatNumberBR(activeContracts.length),
-      detail: `${contratos.length} registro(s) (${historicalCount} histórico)`,
-    },
-    {
-      label: 'Valor Mensal Vigente',
-      value: formatCurrencyBR(valorAtivoTotal),
-      detail: `${verdeCount} regular(es) (verde)`,
-    },
-    {
-      label: 'Atenção (11 a 20 dias)',
-      value: formatNumberBR(amareloCount),
-      detail: 'Marcador amarelo',
-    },
-    {
-      label: 'Crítico / Verificar Aditivo',
-      value: formatNumberBR(vermelhoCount),
-      detail: 'Marcador vermelho (ate 10d / venc.)',
-    },
-  ];
+  let kpis: PdfReportKpi[];
+  let topicTitle: string;
+  let tableTitle: string;
+  let autoSummary: string;
+
+  if (effectiveScope === 'inativos') {
+    const renovadosCount = sorted.filter((c) => supersededIds.has(c.id)).length;
+    const encerradosCount = sorted.length - renovadosCount;
+    const valorHistTotal = sorted.reduce((acc, c) => acc + (c.valor || 0), 0);
+
+    kpis = [
+      {
+        label: 'Inativos / Encerrados',
+        value: formatNumberBR(sorted.length),
+        detail: `${contratos.length} total na unidade`,
+      },
+      {
+        label: 'Renovados (Histórico)',
+        value: formatNumberBR(renovadosCount),
+        detail: 'Substituídos por renovação',
+      },
+      {
+        label: 'Distratados / Encerrados',
+        value: formatNumberBR(encerradosCount),
+        detail: 'Baixa administrativa',
+      },
+      {
+        label: 'Valor Mensal Referência',
+        value: formatCurrencyBR(valorHistTotal),
+        detail: 'Soma dos contratos exibidos',
+      },
+    ];
+    topicTitle = 'Contratos e Vigências — Inativos';
+    tableTitle = 'Relação de Contratos Inativos / Encerrados (Histórico)';
+    autoSummary = `Recorte filtrado: ${scopeLabel}. Exibe exclusivamente ${sorted.length} contrato(s) inativo(s)/histórico(s) (${renovadosCount} renovado(s) e ${encerradosCount} distratado(s)/encerrado(s)), com referência histórica de ${formatCurrencyBR(
+      valorHistTotal
+    )}/mês. Os ${activeContracts.length} contrato(s) ativo(s) não fazem parte desta impressão.`;
+  } else if (
+    effectiveScope === 'verde' ||
+    effectiveScope === 'amarelo' ||
+    effectiveScope === 'vermelho'
+  ) {
+    kpis = [
+      {
+        label: 'Contratos no Filtro',
+        value: formatNumberBR(sorted.length),
+        detail: `Recorte: ${scopeLabel}`,
+      },
+      {
+        label: 'Valor Mensal do Recorte',
+        value: formatCurrencyBR(valorAtivoTotal),
+        detail: `${activeContracts.length} ativo(s) no total`,
+      },
+      {
+        label: 'Atenção (11 a 20 dias)',
+        value: formatNumberBR(amareloCount),
+        detail: 'Marcador amarelo',
+      },
+      {
+        label: 'Crítico / Verificar Aditivo',
+        value: formatNumberBR(vermelhoCount),
+        detail: 'Ate 10 dias ou vencido',
+      },
+    ];
+    topicTitle = `Contratos e Vigências — ${scopeLabel}`;
+    tableTitle = `Relação de Contratos (${scopeLabel})`;
+    autoSummary = `Recorte filtrado: ${scopeLabel}. Exibe exclusivamente ${sorted.length} contrato(s) ativo(s) neste marcador, somando ${formatCurrencyBR(
+      valorAtivoTotal
+    )}/mês.`;
+  } else if (effectiveScope === 'ativos') {
+    kpis = [
+      {
+        label: 'Contratos Ativos',
+        value: formatNumberBR(activeBasis.length),
+        detail: 'Inclui ativos vencidos',
+      },
+      {
+        label: 'Valor Mensal Vigente',
+        value: formatCurrencyBR(valorAtivoTotal),
+        detail: `${verdeCount} regular(es) (verde)`,
+      },
+      {
+        label: 'Atenção (11 a 20 dias)',
+        value: formatNumberBR(amareloCount),
+        detail: 'Marcador amarelo',
+      },
+      {
+        label: 'Crítico / Verificar Aditivo',
+        value: formatNumberBR(vermelhoCount),
+        detail: 'Ate 10 dias ou vencido',
+      },
+    ];
+    topicTitle = 'Contratos e Vigências — Ativos';
+    tableTitle = 'Relação de Contratos Ativos (inclui vencidos não encerrados)';
+    autoSummary = `Recorte filtrado: ${scopeLabel}. Exibe exclusivamente ${activeBasis.length} contrato(s) ativo(s) somando ${formatCurrencyBR(
+      valorAtivoTotal
+    )}/mês (${verdeCount} verde/indeterminado, ${amareloCount} amarelo entre 11 e 20 dias e ${vermelhoCount} vermelho em até 10 dias ou vencido). Os ${historicalContracts.length} registro(s) inativo(s)/encerrado(s) não foram incluídos neste PDF.`;
+  } else {
+    kpis = [
+      {
+        label: 'Contratos Ativos',
+        value: formatNumberBR(activeBasis.length),
+        detail: `${sorted.length} registro(s) (${historicalContracts.length} inativos)`,
+      },
+      {
+        label: 'Valor Mensal Vigente',
+        value: formatCurrencyBR(valorAtivoTotal),
+        detail: `${verdeCount} regular(es) (verde)`,
+      },
+      {
+        label: 'Atenção (11 a 20 dias)',
+        value: formatNumberBR(amareloCount),
+        detail: 'Marcador amarelo',
+      },
+      {
+        label: 'Crítico / Verificar Aditivo',
+        value: formatNumberBR(vermelhoCount),
+        detail: 'Ate 10 dias ou vencido',
+      },
+    ];
+    topicTitle = 'Contratos e Vigências — Todos';
+    tableTitle = 'Relação Completa de Contratos (Ativos e Inativos / Histórico)';
+    autoSummary = `Recorte filtrado: ${scopeLabel}. Relatório consolidado com ${activeBasis.length} contrato(s) ativo(s) somando ${formatCurrencyBR(
+      valorAtivoTotal
+    )}/mês (${verdeCount} verde/indeterminado, ${amareloCount} amarelo entre 11 e 20 dias e ${vermelhoCount} vermelho em até 10 dias ou vencido), além de ${historicalContracts.length} registro(s) inativo(s)/histórico(s) (renovados, distratados ou substituídos).`;
+  }
 
   const tableHeaders = [
     'Nº / Nome Fantasia',
@@ -491,22 +659,21 @@ export function buildContractsPdfPayload(params: {
 
   return {
     topicId: 'contratos',
-    topicTitle: 'Contratos e Vigências da Unidade',
+    topicTitle,
     unidadeNome,
     gestoraNome,
     municipio,
     filters,
     sazonalidades,
     kpis,
-    autoSummary: `Relatório consolidado com ${activeContracts.length} contrato(s) ativo(s) somando ${formatCurrencyBR(
-      valorAtivoTotal
-    )}/mês (${verdeCount} com marcador verde/indeterminado, ${amareloCount} com marcador amarelo entre 11 e 20 dias e ${vermelhoCount} com marcador vermelho em até 10 dias ou vencido), além de ${historicalCount} registro(s) histórico(s) (renovados, distratados ou substituídos).`,
+    autoSummary,
     managementAnalysis:
       'Classificação automática de vigência: Verde (> 20 dias ou Prazo Indeterminado), Amarelo (11 a 20 dias antes do término) e Vermelho (até 10 dias ou vencido). Contratos distratados, substituídos ou renovados ficam preservados no histórico.',
-    tableTitle: 'Relação de Contratos (Nº · Nome Fantasia · CNPJ · Valor · Vigência)',
+    tableTitle,
     tableHeaders,
     tableRows,
     chartContainerEl: null,
+    fileNameSuffix: effectiveScope,
   };
 }
 
@@ -518,6 +685,7 @@ export async function generateContractsPdfReport(params: {
   filters?: FilterState;
   sazonalidades?: Sazonalidade[];
   includeRenewedHistory?: boolean;
+  scopeMode?: ContractPdfScope;
 }): Promise<void> {
   const payload = buildContractsPdfPayload({
     unidadeNome: params.unidadeNome,
@@ -533,6 +701,7 @@ export async function generateContractsPdfReport(params: {
     },
     sazonalidades: params.sazonalidades ?? [],
     includeRenewedHistory: params.includeRenewedHistory ?? true,
+    scopeMode: params.scopeMode,
   });
   await generateDashboardPdfReport(payload);
 }

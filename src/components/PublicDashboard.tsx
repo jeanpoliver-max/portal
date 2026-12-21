@@ -42,8 +42,10 @@ import {
 } from '../utils/temporal';
 import {
   buildContractsPdfPayload,
+  ContractPdfScope,
   describeActiveFilters,
   generateContractsPdfReport,
+  getContractPdfScopeLabel,
   PdfReportKpi,
   PdfReportPayload,
 } from '../utils/pdfReport';
@@ -1084,6 +1086,8 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
 
       autoSummary = `No módulo de Alertas Críticos e Encaminhamentos (${filterContextText}), constam ${alertas.length} registros, sendo ${criticos} de prioridade crítica e ${altas} de prioridade alta.`;
     } else {
+      const pdfScope: ContractPdfScope =
+        contractFilterMode === 'historico' ? 'inativos' : contractFilterMode;
       const pdfBuilt = buildContractsPdfPayload({
         unidadeNome: db.unidade.nome,
         gestoraNome: db.unidade.gestora,
@@ -1091,7 +1095,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         contratos: contratosFiltered,
         filters,
         sazonalidades: sazList,
-        includeRenewedHistory: true,
+        scopeMode: pdfScope,
       });
       kpis = pdfBuilt.kpis;
       tableTitle = pdfBuilt.tableTitle;
@@ -1118,7 +1122,11 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       contratosFiltered,
       supersededContractIds,
     };
-  }, [db, activeTopic, filters, topicMeta.label]);
+  }, [db, activeTopic, filters, topicMeta.label, contractFilterMode]);
+
+  const activeContractPdfScope: ContractPdfScope =
+    contractFilterMode === 'historico' ? 'inativos' : contractFilterMode;
+  const activeContractPdfScopeLabel = getContractPdfScopeLabel(activeContractPdfScope);
 
   const managementAnalysisText =
     activeTopic === 'contratos'
@@ -1128,9 +1136,13 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       : db.analises_gestao[activeTopic] || '';
 
   React.useEffect(() => {
+    const topicTitleForPdf =
+      activeTopic === 'contratos'
+        ? `Contratos e Vigências — ${activeContractPdfScopeLabel}`
+        : topicMeta.label;
     onRegisterPdfBuilder(() => ({
       topicId: activeTopic,
-      topicTitle: topicMeta.label,
+      topicTitle: topicTitleForPdf,
       unidadeNome: db.unidade.nome,
       gestoraNome: db.unidade.gestora,
       municipio: db.unidade.municipio,
@@ -1143,10 +1155,13 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       tableRows: viewModel.tableRows,
       tableTitle: viewModel.tableTitle,
       chartContainerEl: chartSectionRef.current,
+      fileNameSuffix: activeTopic === 'contratos' ? activeContractPdfScope : undefined,
     }));
   }, [
     onRegisterPdfBuilder,
     activeTopic,
+    activeContractPdfScope,
+    activeContractPdfScopeLabel,
     topicMeta.label,
     db,
     filters,
@@ -1239,12 +1254,12 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         contratos: viewModel.contratosFiltered,
         filters,
         sazonalidades: db.sazonalidades,
-        includeRenewedHistory: true,
+        scopeMode: activeContractPdfScope,
       });
       onAuditDownload?.(
         'relatorio_contratos_pdf',
         unitId,
-        `Exportação do Relatório PDF de Contratos da unidade ${db.unidade.nome}.`
+        `Exportação do Relatório PDF de Contratos (${activeContractPdfScopeLabel}) da unidade ${db.unidade.nome}.`
       );
     } catch {
       setContractFeedback('Não foi possível gerar o relatório PDF de contratos.');
@@ -1536,12 +1551,26 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
               {canDownload && (
                 <button
                   type="button"
-                  disabled={isExportingContractsPdf || viewModel.contratosFiltered.length === 0}
+                  disabled={isExportingContractsPdf || displayedContratos.length === 0}
                   onClick={() => void handleExportContractsPdf()}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  {isExportingContractsPdf ? 'Gerando PDF...' : 'Relatório de Contratos (PDF)'}
+                  {isExportingContractsPdf
+                    ? 'Gerando PDF...'
+                    : `PDF (${
+                        contractFilterMode === 'ativos'
+                          ? 'Ativos'
+                          : contractFilterMode === 'historico'
+                          ? 'Inativos'
+                          : contractFilterMode === 'todos'
+                          ? 'Todos'
+                          : contractFilterMode === 'verde'
+                          ? 'Verde'
+                          : contractFilterMode === 'amarelo'
+                          ? 'Amarelo'
+                          : 'Vermelho'
+                      })`}
                 </button>
               )}
             </div>

@@ -956,6 +956,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!canDownload) return;
     setConExportingPdf(true);
     setConFileError(null);
+    const scopeLabel =
+      conViewFilter === 'ativos'
+        ? 'Ativos'
+        : conViewFilter === 'inativos'
+        ? 'Inativos / Encerrados'
+        : 'Todos';
     try {
       await generateContractsPdfReport({
         unidadeNome: db.unidade.nome,
@@ -963,13 +969,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         municipio: db.unidade.municipio,
         contratos: contratosList,
         sazonalidades: db.sazonalidades,
-        includeRenewedHistory: true,
+        scopeMode: conViewFilter,
       });
       onAuditAction?.(
         'FILE_DOWNLOAD',
         'relatorio_contratos_pdf',
         db.id,
-        `Exportação administrativa do Relatório PDF de Contratos (${db.unidade.nome}).`
+        `Exportação administrativa do Relatório PDF de Contratos (${scopeLabel}) da unidade ${db.unidade.nome}.`
       );
     } catch {
       setConFileError('Erro ao gerar o relatório PDF de contratos.');
@@ -3350,14 +3356,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               {canDownload ? (
                 <button
                   type="button"
-                  disabled={conExportingPdf || contratosList.length === 0}
+                  disabled={conExportingPdf || filteredContratosList.length === 0}
                   onClick={() => void handleExportAdminContractsPdf()}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                 >
                   <FileText className="h-3.5 w-3.5 text-[#0F4C5C]" />
                   {conExportingPdf
                     ? 'Gerando Relatório...'
-                    : 'Gerar Relatório de Contratos (PDF)'}
+                    : `Gerar PDF (${
+                        conViewFilter === 'ativos'
+                          ? 'Ativos'
+                          : conViewFilter === 'inativos'
+                          ? 'Inativos'
+                          : 'Todos'
+                      })`}
                 </button>
               ) : (
                 <span className="text-xs text-slate-400">Download de relatórios restrito</span>
