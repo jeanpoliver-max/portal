@@ -26,6 +26,16 @@
           "type": "object",
           "description": "Textos de leitura gerencial por tópico"
         },
+        "catalogo_indicadores": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "Lista pré-cadastrada de indicadores fixos da unidade para seleção em combo"
+        },
+        "catalogo_unidades_medida": {
+          "type": "array",
+          "maxItems": 60,
+          "description": "Lista pré-cadastrada de unidades de medida da unidade para seleção em combo"
+        },
         "inicializado": {
           "type": "boolean",
           "description": "Indica se a unidade está publicada na nuvem"

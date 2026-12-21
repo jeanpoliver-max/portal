@@ -16,9 +16,11 @@ import {
   Paperclip,
   Plus,
   RefreshCw,
+  Settings2,
   ShieldCheck,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { FIREBASE_PROJECT_ID } from '../firebase';
 import { CONTRATOS_MASTER_UPA_JETEL } from '../data/contractsSeed';
@@ -38,6 +40,7 @@ import {
   ContratoUnidade,
   DashboardDatabase,
   DashboardUnitDatabase,
+  IndicadorCatalogoItem,
   IndicadorMeta,
   OuvidoriaRegistro,
   PortalUser,
@@ -250,6 +253,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [indMeta, setIndMeta] = useState('0');
   const [indUnidade, setIndUnidade] = useState('atendimentos');
   const [indObs, setIndObs] = useState('');
+  const [indNomeCustomMode, setIndNomeCustomMode] = useState(false);
+  const [indUnidadeCustomMode, setIndUnidadeCustomMode] = useState(false);
+  const [showIndCatalogManager, setShowIndCatalogManager] = useState(false);
+  const [catEditId, setCatEditId] = useState<string | null>(null);
+  const [catNome, setCatNome] = useState('');
+  const [catUnidade, setCatUnidade] = useState('atendimentos');
+  const [catModulo, setCatModulo] = useState<IndicadorMeta['modulo']>('resumo');
+  const [catCategoria, setCatCategoria] = useState('Assistencial');
+  const [catMetaPadrao, setCatMetaPadrao] = useState('');
+  const [catNewUnitMeasure, setCatNewUnitMeasure] = useState('');
 
   // --- Form 2: Produção Assistencial e Especialidades (apenas variáveis primárias) ---
   const [espEditId, setEspEditId] = useState<string | null>(null);
@@ -379,6 +392,80 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     [ouvMuitoSat, ouvSat, ouvReg, ouvRuim, db.meta_ouvidoria_pct]
   );
 
+  // --- Combos pré-cadastrados por unidade (Indicadores e Unidades de Medida) ---
+  const NEW_COMBO_OPTION = '__novo__';
+  const DEFAULT_MEASUREMENT_UNITS = [
+    'atendimentos',
+    'consultas',
+    'exames',
+    'procedimentos',
+    'atividades',
+    'ações',
+    'treinamentos',
+    'horas',
+    '%',
+    'pontos',
+  ];
+
+  const unitCatalogoIndicadores = useMemo(
+    () => db.catalogo_indicadores ?? [],
+    [db.catalogo_indicadores]
+  );
+
+  const unitCatalogoUnidadesMedida = useMemo(
+    () => db.catalogo_unidades_medida ?? [],
+    [db.catalogo_unidades_medida]
+  );
+
+  const indicadorComboOptions = useMemo(() => {
+    const byKey = new Map<string, IndicadorCatalogoItem & { persisted: boolean }>();
+    unitCatalogoIndicadores.forEach((item) => {
+      const cleanName = item.nome.trim();
+      if (!cleanName) return;
+      byKey.set(cleanName.toLowerCase(), { ...item, nome: cleanName, persisted: true });
+    });
+    db.indicadores_meta.forEach((item) => {
+      const cleanName = item.nome.trim();
+      if (!cleanName) return;
+      const key = cleanName.toLowerCase();
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: `auto_${key}`,
+          nome: cleanName,
+          unidade: item.unidade?.trim() || 'atendimentos',
+          modulo: item.modulo,
+          categoria: item.categoria,
+          meta_padrao: item.meta > 0 ? item.meta : undefined,
+          persisted: false,
+        });
+      }
+    });
+    return Array.from(byKey.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }, [unitCatalogoIndicadores, db.indicadores_meta]);
+
+  const unpersistedIndicadoresCount = useMemo(
+    () => indicadorComboOptions.filter((o) => !o.persisted).length,
+    [indicadorComboOptions]
+  );
+
+  const unidadeMedidaComboOptions = useMemo(() => {
+    const byKey = new Map<string, string>();
+    const pushUnit = (raw?: string) => {
+      const clean = (raw ?? '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!byKey.has(key)) byKey.set(key, clean);
+    };
+    unitCatalogoUnidadesMedida.forEach(pushUnit);
+    unitCatalogoIndicadores.forEach((i) => pushUnit(i.unidade));
+    db.indicadores_meta.forEach((i) => pushUnit(i.unidade));
+    if (unitCatalogoUnidadesMedida.length === 0) {
+      DEFAULT_MEASUREMENT_UNITS.forEach(pushUnit);
+    }
+    if (indUnidade.trim()) pushUnit(indUnidade);
+    return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [unitCatalogoUnidadesMedida, unitCatalogoIndicadores, db.indicadores_meta, indUnidade]);
+
   // --- Handlers: Form 1 ---
   const resetIndForm = () => {
     setIndEditId(null);
@@ -386,6 +473,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setIndRealizado('0');
     setIndMeta('0');
     setIndObs('');
+    setIndNomeCustomMode(false);
+    setIndUnidadeCustomMode(false);
+  };
+
+  const resetCatForm = () => {
+    setCatEditId(null);
+    setCatNome('');
+    setCatUnidade(unidadeMedidaComboOptions[0] || 'atendimentos');
+    setCatModulo('resumo');
+    setCatCategoria('Assistencial');
+    setCatMetaPadrao('');
+  };
+
+  const handleSelectIndicadorCombo = (selectedVal: string) => {
+    if (selectedVal === NEW_COMBO_OPTION) {
+      setIndNome('');
+      setIndNomeCustomMode(true);
+      return;
+    }
+    setIndNome(selectedVal);
+    setIndNomeCustomMode(false);
+    const matched = indicadorComboOptions.find(
+      (opt) => opt.nome.toLowerCase() === selectedVal.trim().toLowerCase()
+    );
+    if (matched) {
+      if (matched.unidade) {
+        setIndUnidade(matched.unidade);
+        setIndUnidadeCustomMode(false);
+      }
+      if (matched.modulo) setIndModulo(matched.modulo);
+      if (matched.categoria) setIndCategoria(matched.categoria);
+      if (!indEditId && (!indMeta || indMeta === '0') && matched.meta_padrao && matched.meta_padrao > 0) {
+        setIndMeta(String(matched.meta_padrao));
+      }
+    }
+  };
+
+  const handleSelectUnidadeCombo = (selectedVal: string) => {
+    if (selectedVal === NEW_COMBO_OPTION) {
+      setIndUnidade('');
+      setIndUnidadeCustomMode(true);
+      return;
+    }
+    setIndUnidade(selectedVal);
+    setIndUnidadeCustomMode(false);
   };
 
   const handleSaveIndicador = (e: React.FormEvent) => {
@@ -393,23 +525,60 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!canGoals || !indNome.trim()) return;
     const temp = deriveTemporalFields(indDataRef);
     const isEdit = Boolean(indEditId);
+    const cleanNome = indNome.trim();
+    const cleanUnidade = indUnidade.trim() || 'atendimentos';
+    const cleanCategoria = indCategoria.trim() || 'Geral';
+    const cleanMeta = Number(indMeta) || 0;
+
     const record: IndicadorMeta = {
       id: indEditId || generateId('ind'),
       data_referencia: temp.data_referencia,
       modulo: indModulo,
-      nome: indNome.trim(),
-      categoria: indCategoria.trim() || 'Geral',
+      nome: cleanNome,
+      categoria: cleanCategoria,
       valor_realizado: Number(indRealizado) || 0,
-      meta: Number(indMeta) || 0,
-      unidade: indUnidade.trim() || 'atendimentos',
+      meta: cleanMeta,
+      unidade: cleanUnidade,
       observacao: indObs.trim() || undefined,
     };
     const nextList = indEditId
       ? db.indicadores_meta.map((item) => (item.id === indEditId ? record : item))
       : [record, ...db.indicadores_meta];
 
+    // Registra automaticamente no combo da unidade quando for um item/unidade novo
+    let nextCatalogo = unitCatalogoIndicadores;
+    const existsInCatalogo = unitCatalogoIndicadores.some(
+      (c) => c.nome.trim().toLowerCase() === cleanNome.toLowerCase()
+    );
+    if (!existsInCatalogo) {
+      nextCatalogo = [
+        ...unitCatalogoIndicadores,
+        {
+          id: generateId('cat'),
+          nome: cleanNome,
+          unidade: cleanUnidade,
+          modulo: indModulo,
+          categoria: cleanCategoria,
+          meta_padrao: cleanMeta > 0 ? cleanMeta : undefined,
+        },
+      ];
+    }
+
+    let nextUnidadesMedida = unitCatalogoUnidadesMedida;
+    const existsInUnidades = unitCatalogoUnidadesMedida.some(
+      (u) => u.trim().toLowerCase() === cleanUnidade.toLowerCase()
+    );
+    if (!existsInUnidades) {
+      nextUnidadesMedida = [...unitCatalogoUnidadesMedida, cleanUnidade];
+    }
+
     onUpdateDb(
-      { ...db, indicadores_meta: nextList },
+      {
+        ...db,
+        indicadores_meta: nextList,
+        catalogo_indicadores: nextCatalogo,
+        catalogo_unidades_medida: nextUnidadesMedida,
+      },
       isEdit ? 'Indicador atualizado com sucesso.' : 'Novo indicador salvo na base.'
     );
     onAuditAction?.(
@@ -419,6 +588,132 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       `${isEdit ? 'Atualização' : 'Inclusão'} do indicador "${record.nome}" (${record.data_referencia}).`
     );
     resetIndForm();
+  };
+
+  const handleSaveCatalogItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canGoals || !catNome.trim()) return;
+    const cleanNome = catNome.trim();
+    const cleanUnidade = catUnidade.trim() || 'atendimentos';
+    const cleanCategoria = catCategoria.trim() || 'Geral';
+    const parsedMeta = Number(catMetaPadrao);
+    const metaPadrao = Number.isFinite(parsedMeta) && parsedMeta > 0 ? parsedMeta : undefined;
+    const isEdit = Boolean(catEditId);
+
+    const newItem: IndicadorCatalogoItem = {
+      id: catEditId || generateId('cat'),
+      nome: cleanNome,
+      unidade: cleanUnidade,
+      modulo: catModulo,
+      categoria: cleanCategoria,
+      meta_padrao: metaPadrao,
+    };
+
+    const nextCatalogo = isEdit
+      ? unitCatalogoIndicadores.map((c) => (c.id === catEditId ? newItem : c))
+      : [
+          ...unitCatalogoIndicadores.filter(
+            (c) => c.nome.trim().toLowerCase() !== cleanNome.toLowerCase()
+          ),
+          newItem,
+        ];
+
+    const nextUnidadesMedida = unitCatalogoUnidadesMedida.some(
+      (u) => u.trim().toLowerCase() === cleanUnidade.toLowerCase()
+    )
+      ? unitCatalogoUnidadesMedida
+      : [...unitCatalogoUnidadesMedida, cleanUnidade];
+
+    onUpdateDb(
+      {
+        ...db,
+        catalogo_indicadores: nextCatalogo,
+        catalogo_unidades_medida: nextUnidadesMedida,
+      },
+      isEdit
+        ? 'Indicador do combo atualizado.'
+        : 'Indicador pré-cadastrado no combo da unidade.'
+    );
+    resetCatForm();
+  };
+
+  const handleRemoveCatalogItem = (id: string) => {
+    if (!canGoals) return;
+    onUpdateDb(
+      {
+        ...db,
+        catalogo_indicadores: unitCatalogoIndicadores.filter((c) => c.id !== id),
+      },
+      'Indicador removido do combo da unidade.'
+    );
+    if (catEditId === id) resetCatForm();
+  };
+
+  const handleImportExistingIntoCatalog = () => {
+    if (!canGoals) return;
+    const toImport = indicadorComboOptions
+      .filter((o) => !o.persisted)
+      .map<IndicadorCatalogoItem>((o) => ({
+        id: generateId('cat'),
+        nome: o.nome,
+        unidade: o.unidade,
+        modulo: o.modulo,
+        categoria: o.categoria,
+        meta_padrao: o.meta_padrao,
+      }));
+    if (toImport.length === 0) return;
+
+    const mergedUnits = new Set(unitCatalogoUnidadesMedida.map((u) => u.trim().toLowerCase()));
+    const nextUnits = [...unitCatalogoUnidadesMedida];
+    toImport.forEach((item) => {
+      const key = item.unidade.trim().toLowerCase();
+      if (key && !mergedUnits.has(key)) {
+        mergedUnits.add(key);
+        nextUnits.push(item.unidade.trim());
+      }
+    });
+
+    onUpdateDb(
+      {
+        ...db,
+        catalogo_indicadores: [...unitCatalogoIndicadores, ...toImport],
+        catalogo_unidades_medida: nextUnits,
+      },
+      `${toImport.length} indicador(es) importado(s) para o combo desta unidade.`
+    );
+  };
+
+  const handleAddUnitMeasure = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canGoals || !catNewUnitMeasure.trim()) return;
+    const clean = catNewUnitMeasure.trim();
+    if (
+      unitCatalogoUnidadesMedida.some((u) => u.trim().toLowerCase() === clean.toLowerCase())
+    ) {
+      setCatNewUnitMeasure('');
+      return;
+    }
+    onUpdateDb(
+      {
+        ...db,
+        catalogo_unidades_medida: [...unitCatalogoUnidadesMedida, clean],
+      },
+      `Unidade "${clean}" adicionada ao combo.`
+    );
+    setCatNewUnitMeasure('');
+  };
+
+  const handleRemoveUnitMeasure = (unitLabel: string) => {
+    if (!canGoals) return;
+    onUpdateDb(
+      {
+        ...db,
+        catalogo_unidades_medida: unitCatalogoUnidadesMedida.filter(
+          (u) => u.toLowerCase() !== unitLabel.toLowerCase()
+        ),
+      },
+      `Unidade "${unitLabel}" removida do combo.`
+    );
   };
 
   // --- Handlers: Form 2 ---
@@ -1687,7 +1982,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <h3 className="font-display text-base font-semibold text-slate-900">
                 {indEditId ? 'Editar Indicador' : 'Novo Indicador (Variáveis Primárias)'}
               </h3>
-              <TemporalAutoBadge dataRef={indDataRef} sazonalidades={db.sazonalidades} />
+              <div className="flex flex-wrap items-center gap-2">
+                {canGoals && (
+                  <button
+                    type="button"
+                    onClick={() => setShowIndCatalogManager((prev) => !prev)}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                      showIndCatalogManager
+                        ? 'border-[#0F4C5C] bg-[#0F4C5C] text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Settings2 className="h-3.5 w-3.5" />
+                    Combos da Unidade ({unitCatalogoIndicadores.length})
+                  </button>
+                )}
+                <TemporalAutoBadge dataRef={indDataRef} sazonalidades={db.sazonalidades} />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1726,17 +2037,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
               <div className="lg:col-span-2">
-                <label className="block text-xs font-medium text-slate-700">
-                  Nome do Indicador
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex.: Atendimentos UPA 24h"
-                  value={indNome}
-                  onChange={(e) => setIndNome(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Nome do Indicador
+                  </label>
+                  {indNomeCustomMode && (
+                    <button
+                      type="button"
+                      onClick={() => setIndNomeCustomMode(false)}
+                      className="text-[11px] font-medium text-[#0F4C5C] hover:underline cursor-pointer"
+                    >
+                      Voltar ao combo
+                    </button>
+                  )}
+                </div>
+                {indNomeCustomMode ? (
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex.: Atendimentos UPA 24h (salva no combo)"
+                    value={indNome}
+                    onChange={(e) => setIndNome(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-[#0F4C5C] bg-teal-50/30 px-2.5 text-xs text-slate-900"
+                  />
+                ) : (
+                  <select
+                    required
+                    value={indNome}
+                    onChange={(e) => handleSelectIndicadorCombo(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    <option value="">Selecione o indicador da unidade...</option>
+                    {indicadorComboOptions.map((opt) => (
+                      <option key={opt.id} value={opt.nome}>
+                        {opt.nome}
+                      </option>
+                    ))}
+                    <option value={NEW_COMBO_OPTION}>
+                      + Cadastrar novo indicador nesta unidade...
+                    </option>
+                  </select>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">
@@ -1765,14 +2106,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">Unidade</label>
-                <input
-                  type="text"
-                  value={indUnidade}
-                  onChange={(e) => setIndUnidade(e.target.value)}
-                  placeholder="atendimentos, exames, atividades"
-                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">Unidade</label>
+                  {indUnidadeCustomMode && (
+                    <button
+                      type="button"
+                      onClick={() => setIndUnidadeCustomMode(false)}
+                      className="text-[11px] font-medium text-[#0F4C5C] hover:underline cursor-pointer"
+                    >
+                      Combo
+                    </button>
+                  )}
+                </div>
+                {indUnidadeCustomMode ? (
+                  <input
+                    type="text"
+                    required
+                    value={indUnidade}
+                    onChange={(e) => setIndUnidade(e.target.value)}
+                    placeholder="Ex.: exames"
+                    className="mt-1 h-9 w-full rounded-lg border border-[#0F4C5C] bg-teal-50/30 px-2.5 text-xs text-slate-900"
+                  />
+                ) : (
+                  <select
+                    required
+                    value={indUnidade}
+                    onChange={(e) => handleSelectUnidadeCombo(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    <option value="">Selecione...</option>
+                    {unidadeMedidaComboOptions.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                    <option value={NEW_COMBO_OPTION}>+ Nova unidade...</option>
+                  </select>
+                )}
               </div>
             </div>
 
@@ -1834,6 +2204,229 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </form>
 
+          {showIndCatalogManager && canGoals && (
+            <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h4 className="font-display text-sm font-semibold text-slate-900">
+                    Combos Pré-cadastrados — {db.unidade.nome}
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Ao escolher um indicador no combo acima, a unidade, o módulo e a categoria são preenchidos automaticamente.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {unpersistedIndicadoresCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleImportExistingIntoCatalog}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 text-xs font-medium text-teal-800 hover:bg-teal-100 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Importar dos lançamentos ({unpersistedIndicadoresCount})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowIndCatalogManager(false)}
+                    className="inline-flex h-8 items-center rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <div className="lg:col-span-2 space-y-4">
+                  <form
+                    onSubmit={handleSaveCatalogItem}
+                    className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-2 lg:grid-cols-6"
+                  >
+                    <div className="sm:col-span-2 lg:col-span-2">
+                      <label className="block text-[11px] font-medium text-slate-700">
+                        Nome do Indicador
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={catNome}
+                        onChange={(e) => setCatNome(e.target.value)}
+                        placeholder="Ex.: Atendimentos UPA 24h"
+                        className="mt-1 h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700">
+                        Unidade
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={catUnidade}
+                        onChange={(e) => setCatUnidade(e.target.value)}
+                        placeholder="atendimentos"
+                        className="mt-1 h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700">
+                        Módulo padrão
+                      </label>
+                      <select
+                        value={catModulo}
+                        onChange={(e) => setCatModulo(e.target.value as IndicadorMeta['modulo'])}
+                        className="mt-1 h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900"
+                      >
+                        <option value="resumo">Resumo</option>
+                        <option value="mensal">Mensal</option>
+                        <option value="educacao">Educação</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700">
+                        Meta padrão
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={catMetaPadrao}
+                        onChange={(e) => setCatMetaPadrao(e.target.value)}
+                        placeholder="Opcional"
+                        className="mt-1 h-8 w-full rounded-md border border-slate-300 bg-white px-2 font-mono text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="flex items-end gap-1.5">
+                      <button
+                        type="submit"
+                        className="inline-flex h-8 flex-1 items-center justify-center rounded-md bg-[#0F4C5C] px-3 text-xs font-semibold text-white hover:bg-[#0B3A47] cursor-pointer"
+                      >
+                        {catEditId ? 'Salvar' : 'Adicionar'}
+                      </button>
+                      {catEditId && (
+                        <button
+                          type="button"
+                          onClick={resetCatForm}
+                          className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </form>
+
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                          <th className="px-3 py-2">Indicador</th>
+                          <th className="px-3 py-2">Unidade</th>
+                          <th className="px-3 py-2">Módulo</th>
+                          <th className="px-3 py-2 text-right">Meta Padrão</th>
+                          <th className="px-3 py-2 text-right">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {unitCatalogoIndicadores.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="px-3 py-5 text-center text-slate-500">
+                              Nenhum indicador fixo salvo ainda. Adicione acima ou importe dos lançamentos existentes.
+                            </td>
+                          </tr>
+                        ) : (
+                          unitCatalogoIndicadores.map((item) => (
+                            <tr key={item.id} className="hover:bg-slate-50">
+                              <td className="px-3 py-2 font-medium text-slate-900">{item.nome}</td>
+                              <td className="px-3 py-2 text-slate-700">{item.unidade}</td>
+                              <td className="px-3 py-2 capitalize text-slate-600">
+                                {item.modulo || '—'}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-slate-700">
+                                {item.meta_padrao ? formatNumberBR(item.meta_padrao) : '—'}
+                              </td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCatEditId(item.id);
+                                    setCatNome(item.nome);
+                                    setCatUnidade(item.unidade);
+                                    setCatModulo(item.modulo || 'resumo');
+                                    setCatCategoria(item.categoria || 'Assistencial');
+                                    setCatMetaPadrao(
+                                      item.meta_padrao ? String(item.meta_padrao) : ''
+                                    );
+                                  }}
+                                  className="mr-2 text-slate-500 hover:text-teal-700 cursor-pointer"
+                                  title="Editar no combo"
+                                >
+                                  <Edit3 className="inline h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCatalogItem(item.id)}
+                                  className="text-slate-500 hover:text-red-600 cursor-pointer"
+                                  title="Remover do combo"
+                                >
+                                  <Trash2 className="inline h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+                  <h5 className="text-xs font-semibold text-slate-900">
+                    Unidades de Medida da Unidade
+                  </h5>
+                  <form onSubmit={handleAddUnitMeasure} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={catNewUnitMeasure}
+                      onChange={(e) => setCatNewUnitMeasure(e.target.value)}
+                      placeholder="Ex.: atendimentos, exames"
+                      className="h-8 flex-1 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex h-8 items-center rounded-md bg-[#0F4C5C] px-3 text-xs font-semibold text-white hover:bg-[#0B3A47] cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </form>
+                  <div className="flex flex-wrap gap-1.5">
+                    {unitCatalogoUnidadesMedida.length === 0 ? (
+                      <p className="text-[11px] text-slate-500">
+                        Nenhuma unidade personalizada salva ainda (usando sugestões padrão e lançamentos).
+                      </p>
+                    ) : (
+                      unitCatalogoUnidadesMedida.map((u) => (
+                        <span
+                          key={u}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
+                        >
+                          {u}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveUnitMeasure(u)}
+                            className="text-slate-400 hover:text-red-600 cursor-pointer"
+                            title={`Remover ${u}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
@@ -1886,6 +2479,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               setIndMeta(String(item.meta));
                               setIndUnidade(item.unidade);
                               setIndObs(item.observacao ?? '');
+                              setIndNomeCustomMode(false);
+                              setIndUnidadeCustomMode(false);
                             }}
                             className="mr-2 text-slate-500 hover:text-teal-700 cursor-pointer"
                             title="Editar"

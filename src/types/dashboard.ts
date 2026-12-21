@@ -35,6 +35,15 @@ export interface IndicadorMeta extends TemporalFields {
   observacao?: string;
 }
 
+export interface IndicadorCatalogoItem {
+  id: string;
+  nome: string;
+  unidade: string;
+  modulo?: IndicadorMeta['modulo'];
+  categoria?: string;
+  meta_padrao?: number;
+}
+
 // Variáveis primárias apenas (faltas, % absenteísmo, % atingimento e diferenças calculados em tempo real)
 export interface ProducaoEspecialidade extends TemporalFields {
   id: string;
@@ -161,6 +170,8 @@ export interface DashboardDatabase {
   ouvidoria: OuvidoriaRegistro[];
   alertas_encaminhamentos: AlertaEncaminhamento[];
   contratos: ContratoUnidade[];
+  catalogo_indicadores?: IndicadorCatalogoItem[];
+  catalogo_unidades_medida?: string[];
   chart_preferences: ChartConfigMap;
   analises_gestao: AnalisesGestao;
 }

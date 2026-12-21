@@ -16,6 +16,7 @@ import {
   ContratoUnidade,
   DashboardDatabase,
   DashboardUnitDatabase,
+  IndicadorCatalogoItem,
   IndicadorMeta,
   OuvidoriaRegistro,
   PortalUser,
@@ -267,6 +268,33 @@ function sanitizeUnitPayload(unitDb: DashboardUnitDatabase, uid: string, isCreat
       educacao_permanente: clampStr(analises.educacao_permanente, 3000),
       alertas_encaminhamentos: clampStr(analises.alertas_encaminhamentos, 3000),
     },
+    catalogo_indicadores: (unitDb.catalogo_indicadores ?? [])
+      .filter((item) => item && typeof item.nome === 'string' && item.nome.trim().length > 0)
+      .slice(0, 100)
+      .map((item) => {
+        const clean: IndicadorCatalogoItem = {
+          id: sanitizeId(item.id || `cat_${Math.random().toString(36).slice(2, 10)}`),
+          nome: clampStr(item.nome, 160),
+          unidade: clampStr(item.unidade, 60) || 'atendimentos',
+        };
+        if (item.modulo === 'resumo' || item.modulo === 'mensal' || item.modulo === 'educacao') {
+          clean.modulo = item.modulo;
+        }
+        if (item.categoria && item.categoria.trim()) {
+          clean.categoria = clampStr(item.categoria, 100);
+        }
+        if (typeof item.meta_padrao === 'number' && Number.isFinite(item.meta_padrao) && item.meta_padrao >= 0) {
+          clean.meta_padrao = Math.round(item.meta_padrao * 100) / 100;
+        }
+        return clean;
+      }),
+    catalogo_unidades_medida: Array.from(
+      new Set(
+        (unitDb.catalogo_unidades_medida ?? [])
+          .map((u) => clampStr(String(u ?? ''), 60))
+          .filter((u) => u.length > 0)
+      )
+    ).slice(0, 60),
     inicializado: true,
     publico: true,
     updatedBy: uid,
@@ -404,6 +432,12 @@ export async function loadAllUnitsFromCloud(
         contratos: [...contratosRaw.map(stripCloudMeta)].sort((a, b) =>
           a.data_fim.localeCompare(b.data_fim)
         ),
+        catalogo_indicadores: Array.isArray(uDoc.catalogo_indicadores)
+          ? uDoc.catalogo_indicadores
+          : [],
+        catalogo_unidades_medida: Array.isArray(uDoc.catalogo_unidades_medida)
+          ? uDoc.catalogo_unidades_medida
+          : [],
       };
 
       return unitObj;
@@ -624,7 +658,11 @@ export async function syncUnitDiffToCloud(
     JSON.stringify(prevUnit.unidade) !== JSON.stringify(nextUnit.unidade) ||
     prevUnit.meta_ouvidoria_pct !== nextUnit.meta_ouvidoria_pct ||
     JSON.stringify(prevUnit.chart_preferences) !== JSON.stringify(nextUnit.chart_preferences) ||
-    JSON.stringify(prevUnit.analises_gestao) !== JSON.stringify(nextUnit.analises_gestao);
+    JSON.stringify(prevUnit.analises_gestao) !== JSON.stringify(nextUnit.analises_gestao) ||
+    JSON.stringify(prevUnit.catalogo_indicadores ?? []) !==
+      JSON.stringify(nextUnit.catalogo_indicadores ?? []) ||
+    JSON.stringify(prevUnit.catalogo_unidades_medida ?? []) !==
+      JSON.stringify(nextUnit.catalogo_unidades_medida ?? []);
 
   if (configChanged && perms.can_create_edit_goals) {
     ops.push((b) => b.update(doc(db, 'unidades', unitId), sanitizeUnitPayload(nextUnit, uid, false)));

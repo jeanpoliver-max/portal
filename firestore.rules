@@ -687,6 +687,8 @@ service cloud.firestore {
         && data.meta_ouvidoria_pct >= 1 && data.meta_ouvidoria_pct <= 100
         && isValidChartPreferences(data.chart_preferences)
         && isValidAnalisesGestao(data.analises_gestao)
+        && (!('catalogo_indicadores' in data) || (data.catalogo_indicadores is list && data.catalogo_indicadores.size() <= 100))
+        && (!('catalogo_unidades_medida' in data) || (data.catalogo_unidades_medida is list && data.catalogo_unidades_medida.size() <= 60))
         && data.inicializado is bool
         && data.publico is bool
         && isValidId(data.createdBy)
@@ -838,7 +840,7 @@ service cloud.firestore {
       );
       allow create: if isMasterAdmin() && isValidId(unidadeId)
         && incoming().keys().hasAll(['id', 'unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
-        && incoming().keys().hasOnly(['id', 'unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'catalogo_indicadores', 'catalogo_unidades_medida', 'inicializado', 'publico', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
         && isValidUnidadeDoc(incoming(), unidadeId)
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
@@ -847,7 +849,7 @@ service cloud.firestore {
       allow update: if isValidId(unidadeId)
         && hasUnitPerm(unidadeId, 'can_create_edit_goals')
         && isValidUnidadeDoc(incoming(), unidadeId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'inicializado', 'publico', 'updatedBy', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['unidade', 'meta_ouvidoria_pct', 'chart_preferences', 'analises_gestao', 'catalogo_indicadores', 'catalogo_unidades_medida', 'inicializado', 'publico', 'updatedBy', 'updatedAt'])
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid

@@ -66,6 +66,12 @@ export function normalizeUnitDatabase(
       ? raw.alertas_encaminhamentos
       : structuredClone(SEED_DATABASE.alertas_encaminhamentos),
     contratos: Array.isArray(raw.contratos) ? raw.contratos : [],
+    catalogo_indicadores: Array.isArray(raw.catalogo_indicadores)
+      ? raw.catalogo_indicadores
+      : [],
+    catalogo_unidades_medida: Array.isArray(raw.catalogo_unidades_medida)
+      ? raw.catalogo_unidades_medida
+      : [],
   };
 }
 
@@ -164,6 +170,12 @@ export function clearDatabaseToEmpty(
     id: currentDb?.id || DEFAULT_UNIT_ID,
     unidade: currentDb?.unidade ? { ...currentDb.unidade } : empty.unidade,
     meta_ouvidoria_pct: currentDb?.meta_ouvidoria_pct ?? empty.meta_ouvidoria_pct,
+    catalogo_indicadores: currentDb?.catalogo_indicadores
+      ? structuredClone(currentDb.catalogo_indicadores)
+      : [],
+    catalogo_unidades_medida: currentDb?.catalogo_unidades_medida
+      ? structuredClone(currentDb.catalogo_unidades_medida)
+      : [],
   };
 }
 
