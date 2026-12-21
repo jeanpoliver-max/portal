@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Building2,
@@ -292,6 +292,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [alStatus, setAlStatus] = useState<StatusDeliberacao>('em_andamento');
 
   // --- Form 6: Contratos ---
+  const conFormRef = useRef<HTMLFormElement | null>(null);
   const [conEditId, setConEditId] = useState<string | null>(null);
   const [conNumeroContrato, setConNumeroContrato] = useState('');
   const [conCategoria, setConCategoria] = useState('');
@@ -697,6 +698,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setConPreparedFile(null);
     setConExistingFileMeta({});
     setConFileError(null);
+    conFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleImportMasterContracts = () => {
@@ -3024,8 +3026,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
 
           <form
+            ref={conFormRef}
             onSubmit={(e) => void handleSaveContrato(e)}
-            className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
+            className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -3361,13 +3364,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
-                  <th className="px-4 py-3">Marcador</th>
-                  <th className="px-4 py-3">Nº / Nome Fantasia</th>
-                  <th className="px-4 py-3 whitespace-nowrap">CNPJ</th>
-                  <th className="px-4 py-3 text-right whitespace-nowrap">Valor</th>
-                  <th className="px-4 py-3 whitespace-nowrap">Vigência</th>
-                  <th className="px-4 py-3">Contrato Mãe / Linhagem</th>
-                  <th className="px-4 py-3 text-right">Ações</th>
+                  <th className="px-3 py-3 whitespace-nowrap">Marcador</th>
+                  <th className="min-w-[190px] px-3 py-3">Nº / Nome Fantasia</th>
+                  <th className="px-3 py-3 whitespace-nowrap">CNPJ</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Valor</th>
+                  <th className="px-3 py-3 whitespace-nowrap">Vigência</th>
+                  <th className="px-3 py-3 whitespace-nowrap">Linhagem</th>
+                  <th className="sticky right-0 z-10 border-l border-slate-200 bg-slate-50 px-3 py-3 text-right whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(15,23,42,0.12)]">
+                    Ações
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -3413,15 +3418,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       return (
                         <tr
                           key={item.id}
-                          className={isHist ? 'bg-slate-50/50 text-slate-500' : 'hover:bg-slate-50'}
+                          className={`group ${
+                            isHist ? 'bg-slate-50/70 text-slate-500' : 'bg-white hover:bg-slate-50'
+                          }`}
                         >
-                          <td className="px-4 py-2.5 whitespace-nowrap">
+                          <td className="px-3 py-2.5 whitespace-nowrap">
                             <span className={`inline-flex items-center gap-1.5 font-semibold ${labelColor}`}>
                               <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotColor}`} />
                               {isSup ? 'Histórico (Renovado)' : exp.rotulo}
                             </span>
                           </td>
-                          <td className="px-4 py-2.5 font-semibold text-slate-900">
+                          <td className="min-w-[190px] px-3 py-2.5 font-semibold text-slate-900">
                             {(item.numero_contrato || item.categoria) && (
                               <p className="text-[11px] font-mono font-medium text-[#0F4C5C]">
                                 {[item.numero_contrato, item.categoria].filter(Boolean).join(' · ')}
@@ -3434,109 +3441,119 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </p>
                             )}
                           </td>
-                          <td className="px-4 py-2.5 font-mono whitespace-nowrap">{item.cnpj}</td>
-                          <td className="px-4 py-2.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-mono whitespace-nowrap">{item.cnpj}</td>
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
                             {item.valor > 0 ? formatCurrencyBR(item.valor) : 'Por demanda'}
                           </td>
-                          <td className="px-4 py-2.5 font-mono whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-mono whitespace-nowrap">
                             {item.prazo_indeterminado
                               ? `Desde ${formatDateBR(item.data_inicio)} · Indet.`
                               : `${formatDateBR(item.data_inicio)} a ${formatDateBR(item.data_fim)}`}
                           </td>
-                          <td className="px-4 py-2.5">
+                          <td className="px-3 py-2.5 whitespace-nowrap">
                             {item.contrato_mae_id ? (
                               <span className="text-[#0F4C5C] font-medium">
-                                Renovação #{item.ordem_renovacao} · Mãe:{' '}
-                                {item.contrato_mae_rotulo || item.contrato_mae_id}
+                                Renov. #{item.ordem_renovacao}
                               </span>
                             ) : (
                               <span className="text-slate-600 font-medium">
-                                Contrato Mãe (Original)
+                                Mãe (Original)
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-2">
-                            {item.arquivo_nome && canDownload && (
-                              <button
-                                type="button"
-                                disabled={conDownloadingId === item.id}
-                                onClick={() => void handleDownloadAdminContrato(item)}
-                                className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-[#0F4C5C] hover:bg-slate-50 cursor-pointer"
-                                title="Baixar contrato anexado"
-                              >
-                                <Download className="h-3 w-3" />
-                                {conDownloadingId === item.id ? '...' : 'Baixar'}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleStartRenewal(item)}
-                              className="inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 cursor-pointer"
-                              title="Subir nova vigência mantendo referência ao contrato mãe"
-                            >
-                              <GitBranch className="h-3 w-3" />
-                              Renovar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const isUnknownCnpj = item.cnpj
-                                  .toLowerCase()
-                                  .includes('não informado');
-                                setConEditId(item.id);
-                                setConNumeroContrato(item.numero_contrato || '');
-                                setConCategoria(item.categoria || '');
-                                setConNomeFantasia(item.nome_fantasia);
-                                setConCnpjNaoInformado(isUnknownCnpj);
-                                setConCnpj(isUnknownCnpj ? '' : item.cnpj);
-                                setConValor(String(item.valor));
-                                setConDataInicio(item.data_inicio);
-                                setConDataFim(item.data_fim);
-                                setConPrazoIndeterminado(Boolean(item.prazo_indeterminado));
-                                setConSituacao(item.situacao_contratual || 'ativo');
-                                setConObjeto(item.objeto || '');
-                                setConObs(item.observacao || '');
-                                setConMotherId(item.contrato_mae_id || '');
-                                setConOrdemRenovacao(item.ordem_renovacao || 1);
-                                setConPreparedFile(null);
-                                setConExistingFileMeta({
-                                  nome: item.arquivo_nome,
-                                  tipo: item.arquivo_tipo,
-                                  tamanho: item.arquivo_tamanho,
-                                  partes: item.arquivo_partes,
-                                });
-                                setConFileError(null);
-                              }}
-                              className="text-slate-500 hover:text-teal-700 cursor-pointer"
-                              title="Editar contrato"
-                            >
-                              <Edit3 className="inline h-3.5 w-3.5" />
-                            </button>
-                            {canDelete && (
+                          <td
+                            className={`sticky right-0 z-10 border-l border-slate-200 px-3 py-2.5 text-right whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(15,23,42,0.12)] ${
+                              isHist ? 'bg-slate-50' : 'bg-white group-hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="inline-flex items-center gap-1.5">
+                              {item.arquivo_nome && canDownload && (
+                                <button
+                                  type="button"
+                                  disabled={conDownloadingId === item.id}
+                                  onClick={() => void handleDownloadAdminContrato(item)}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-[#0F4C5C] hover:bg-slate-50 cursor-pointer"
+                                  title="Baixar contrato anexado"
+                                >
+                                  <Download className="h-3 w-3" />
+                                  {conDownloadingId === item.id ? '...' : 'Baixar'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
-                                  void deleteLocalContractFile(db.id, item.id);
-                                  onUpdateDb(
-                                    {
-                                      ...db,
-                                      contratos: contratosList.filter((x) => x.id !== item.id),
-                                    },
-                                    'Contrato removido.'
-                                  );
-                                  onAuditAction?.(
-                                    'RECORD_DELETED',
-                                    'contrato',
-                                    item.id,
-                                    `Exclusão do contrato "${item.nome_fantasia}" (${item.cnpj}).`
-                                  );
+                                  const isUnknownCnpj = item.cnpj
+                                    .toLowerCase()
+                                    .includes('não informado');
+                                  setConEditId(item.id);
+                                  setConNumeroContrato(item.numero_contrato || '');
+                                  setConCategoria(item.categoria || '');
+                                  setConNomeFantasia(item.nome_fantasia);
+                                  setConCnpjNaoInformado(isUnknownCnpj);
+                                  setConCnpj(isUnknownCnpj ? '' : item.cnpj);
+                                  setConValor(String(item.valor));
+                                  setConDataInicio(item.data_inicio);
+                                  setConDataFim(item.data_fim);
+                                  setConPrazoIndeterminado(Boolean(item.prazo_indeterminado));
+                                  setConSituacao(item.situacao_contratual || 'ativo');
+                                  setConObjeto(item.objeto || '');
+                                  setConObs(item.observacao || '');
+                                  setConMotherId(item.contrato_mae_id || '');
+                                  setConOrdemRenovacao(item.ordem_renovacao || 1);
+                                  setConPreparedFile(null);
+                                  setConExistingFileMeta({
+                                    nome: item.arquivo_nome,
+                                    tipo: item.arquivo_tipo,
+                                    tamanho: item.arquivo_tamanho,
+                                    partes: item.arquivo_partes,
+                                  });
+                                  setConFileError(null);
+                                  conFormRef.current?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'start',
+                                  });
                                 }}
-                                className="text-slate-500 hover:text-red-600 cursor-pointer"
-                                title="Excluir contrato"
+                                className="inline-flex items-center gap-1 rounded border border-[#00609e]/30 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-[#00609e] hover:bg-sky-100 cursor-pointer"
+                                title="Editar contrato"
                               >
-                                <Trash2 className="inline h-3.5 w-3.5" />
+                                <Edit3 className="h-3 w-3" />
+                                Editar
                               </button>
-                            )}
+                              <button
+                                type="button"
+                                onClick={() => handleStartRenewal(item)}
+                                className="inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 cursor-pointer"
+                                title="Subir nova vigência mantendo referência ao contrato mãe"
+                              >
+                                <GitBranch className="h-3 w-3" />
+                                Renovar
+                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void deleteLocalContractFile(db.id, item.id);
+                                    onUpdateDb(
+                                      {
+                                        ...db,
+                                        contratos: contratosList.filter((x) => x.id !== item.id),
+                                      },
+                                      'Contrato removido.'
+                                    );
+                                    onAuditAction?.(
+                                      'RECORD_DELETED',
+                                      'contrato',
+                                      item.id,
+                                      `Exclusão do contrato "${item.nome_fantasia}" (${item.cnpj}).`
+                                    );
+                                  }}
+                                  className="inline-flex items-center justify-center rounded border border-slate-200 p-1 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                  title="Excluir contrato"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
