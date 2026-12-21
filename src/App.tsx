@@ -63,6 +63,7 @@ import {
   DashboardDatabase,
   DashboardUnitDatabase,
   FilterState,
+  Institution,
   MultiUnitStore,
   PortalUser,
   PublicTopicId,
@@ -636,6 +637,74 @@ export default function App() {
     [authUser, cloudInitialized, enforceActiveSessionOrLogout, portalUser, showToast]
   );
 
+  const handleLinkUnitInstitution = useCallback(
+    async (unitId: string, institution: Institution | null) => {
+      if (!enforceActiveSessionOrLogout() || !portalUser || !authUser) return;
+      const prevUnit = storeRef.current.units.find((u) => u.id === unitId);
+      if (!prevUnit) return;
+      if (portalUser.role !== 'master_admin') {
+        const uPerms = getEffectiveUnitPermissions(portalUser, unitId);
+        if (!uPerms.can_create_edit_goals) {
+          showToast('Você não possui permissão para vincular esta unidade.');
+          return;
+        }
+      }
+
+      const nextUnidade = { ...prevUnit.unidade };
+      if (institution) {
+        nextUnidade.institution_id = institution.id;
+        nextUnidade.gestora = institution.nome_fantasia;
+      } else {
+        delete nextUnidade.institution_id;
+      }
+
+      const nextUnit: DashboardUnitDatabase = {
+        ...prevUnit,
+        unidade: nextUnidade,
+      };
+      const nextUnits = storeRef.current.units.map((u) =>
+        u.id === unitId ? nextUnit : u
+      );
+      const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
+      setStore(nextStore);
+      if (portalUser.role === 'master_admin') {
+        saveMultiUnitStore(nextStore);
+      }
+
+      setIsSyncingCloud(true);
+      try {
+        await syncUnitDiffToCloud(prevUnit, nextUnit, authUser.uid, cloudInitialized, portalUser);
+        setCloudInitialized(true);
+        void recordAuditEvent({
+          actor: portalUser,
+          institution_id: institution?.id,
+          event_type: 'RECORD_UPDATED',
+          target_project_or_unit: prevUnit.unidade.nome,
+          target_entity: 'unidade',
+          target_id: unitId,
+          action_summary: institution
+            ? `Unidade "${prevUnit.unidade.nome}" vinculada à instituição "${institution.nome_fantasia}".`
+            : `Vínculo institucional removido da unidade "${prevUnit.unidade.nome}".`,
+        });
+        showToast(
+          institution
+            ? `Unidade "${prevUnit.unidade.nome}" vinculada a ${institution.nome_fantasia}.`
+            : `Vínculo institucional removido de "${prevUnit.unidade.nome}".`
+        );
+      } catch (err) {
+        console.error('Erro ao vincular unidade à instituição:', err);
+        setStore((curr) => ({
+          ...curr,
+          units: curr.units.map((u) => (u.id === unitId ? prevUnit : u)),
+        }));
+        showToast('Não foi possível salvar o vínculo da unidade na nuvem.');
+      } finally {
+        setIsSyncingCloud(false);
+      }
+    },
+    [authUser, cloudInitialized, enforceActiveSessionOrLogout, portalUser, showToast]
+  );
+
   const handleDeleteUnit = useCallback(
     async (unitId: string) => {
       if (!enforceActiveSessionOrLogout() || !portalUser || portalUser.role !== 'master_admin') {
@@ -1171,6 +1240,13 @@ export default function App() {
               key="institutions"
               entityType="instituicao"
               portalUser={portalUser}
+              units={store.units}
+              onLinkUnitInstitution={handleLinkUnitInstitution}
+              onOpenUnit={(unitId) => {
+                setSelectedUnitId(unitId);
+                updateUrlUnitParam(unitId);
+                setActiveView('portal');
+              }}
               onToast={showToast}
             />
           ) : activeView === 'partners' && canOpenInstitutions ? (

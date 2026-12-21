@@ -247,15 +247,20 @@ function sanitizeContrato(c: ContratoUnidade, forUpdate = false) {
 
 function sanitizeUnitPayload(unitDb: DashboardUnitDatabase, uid: string, isCreate: boolean) {
   const analises = unitDb.analises_gestao;
+  const unidadeMeta: Record<string, string> = {
+    nome: clampStr(unitDb.unidade.nome, 200) || SEED_DATABASE.unidade.nome,
+    gestora: clampStr(unitDb.unidade.gestora, 200) || SEED_DATABASE.unidade.gestora,
+    municipio: clampStr(unitDb.unidade.municipio, 160) || SEED_DATABASE.unidade.municipio,
+    competencia_destaque:
+      clampStr(unitDb.unidade.competencia_destaque, 80) ||
+      SEED_DATABASE.unidade.competencia_destaque,
+  };
+  if (unitDb.unidade.institution_id && unitDb.unidade.institution_id.trim()) {
+    unidadeMeta.institution_id = sanitizeId(unitDb.unidade.institution_id.trim());
+  }
+
   const payload: Record<string, unknown> = {
-    unidade: {
-      nome: clampStr(unitDb.unidade.nome, 200) || SEED_DATABASE.unidade.nome,
-      gestora: clampStr(unitDb.unidade.gestora, 200) || SEED_DATABASE.unidade.gestora,
-      municipio: clampStr(unitDb.unidade.municipio, 160) || SEED_DATABASE.unidade.municipio,
-      competencia_destaque:
-        clampStr(unitDb.unidade.competencia_destaque, 80) ||
-        SEED_DATABASE.unidade.competencia_destaque,
-    },
+    unidade: unidadeMeta,
     meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitDb.meta_ouvidoria_pct) || 80)),
     chart_preferences: { ...SEED_DATABASE.chart_preferences, ...unitDb.chart_preferences },
     analises_gestao: {

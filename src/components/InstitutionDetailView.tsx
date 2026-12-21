@@ -33,6 +33,7 @@ import {
   deleteInstitutionDocument,
   evaluateCndSemaphore,
   getTodaySaoPauloIso,
+  getUnitInstitutionMatch,
   loadInstitutionBundle,
   renewInstitutionCnd,
   saveInstitutionCnd,
@@ -41,6 +42,7 @@ import {
 } from '../services/institutions';
 import { getEffectiveInstitutionPermissions } from '../services/rbac';
 import {
+  DashboardUnitDatabase,
   Institution,
   InstitutionCnd,
   InstitutionCndSemaphore,
@@ -59,6 +61,9 @@ type DetailTab = 'documentos' | 'cnds' | 'municipios' | 'contratos' | 'oficios';
 interface InstitutionDetailViewProps {
   institution: Institution;
   portalUser: PortalUser;
+  units?: DashboardUnitDatabase[];
+  onLinkUnitInstitution?: (unitId: string, institution: Institution | null) => Promise<void>;
+  onOpenUnit?: (unitId: string) => void;
   onBack: () => void;
   onToast: (msg: string) => void;
   onInstitutionUpdated: (inst: Institution) => void;
@@ -73,6 +78,9 @@ function formatBrDate(iso?: string): string {
 export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
   institution,
   portalUser,
+  units,
+  onLinkUnitInstitution,
+  onOpenUnit,
   onBack,
   onToast,
   onInstitutionUpdated,
@@ -359,10 +367,20 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
     }
   };
 
+  const managedUnitsCount = useMemo(() => {
+    if (isPartner || !units) return 0;
+    return units.filter((u) => getUnitInstitutionMatch(u, institution) !== null).length;
+  }, [institution, isPartner, units]);
+
   const tabs: { id: DetailTab; label: string; count: number; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'documentos', label: 'Documentos', count: bundle.documents.length, icon: FileText },
     { id: 'cnds', label: 'CNDs e Certidões', count: cndSummary.total, icon: FileCheck2 },
-    { id: 'municipios', label: 'Municípios', count: bundle.municipalities.length, icon: MapPin },
+    {
+      id: 'municipios',
+      label: isPartner ? 'Municípios' : 'Municípios e Unidades',
+      count: bundle.municipalities.length + managedUnitsCount,
+      icon: MapPin,
+    },
     { id: 'contratos', label: 'Contratos', count: bundle.contracts.length, icon: ScrollText },
     { id: 'oficios', label: 'Ofícios', count: bundle.letters.length, icon: Mail },
   ];
@@ -881,6 +899,9 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
           institution={institution}
           portalUser={portalUser}
           perms={perms}
+          units={units}
+          onLinkUnitInstitution={onLinkUnitInstitution}
+          onOpenUnit={onOpenUnit}
           municipalities={bundle.municipalities}
           contracts={bundle.contracts}
           letters={bundle.letters}

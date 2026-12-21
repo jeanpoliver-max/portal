@@ -1,11 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Building2,
   Download,
   Edit3,
+  ExternalLink,
   FileText,
+  Link2,
   Lock,
   Plus,
   Trash2,
+  Unlink,
   X,
 } from 'lucide-react';
 import { recordAuditEvent } from '../services/auditLogs';
@@ -23,12 +27,14 @@ import {
   deleteOfficialLetter,
   evaluateContractStatus,
   getTodaySaoPauloIso,
+  getUnitInstitutionMatch,
   inactivateMunicipality,
   saveInstitutionContract,
   saveMunicipality,
   saveOfficialLetter,
 } from '../services/institutions';
 import {
+  DashboardUnitDatabase,
   Institution,
   InstitutionContract,
   InstitutionContractStatus,
@@ -59,6 +65,9 @@ interface MunicipalitiesTabProps {
   institution: Institution;
   portalUser: PortalUser;
   perms: InstitutionPermissions;
+  units?: DashboardUnitDatabase[];
+  onLinkUnitInstitution?: (unitId: string, institution: Institution | null) => Promise<void>;
+  onOpenUnit?: (unitId: string) => void;
   municipalities: Municipality[];
   contracts: InstitutionContract[];
   letters: OfficialLetter[];
@@ -72,6 +81,9 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
   institution,
   portalUser,
   perms,
+  units,
+  onLinkUnitInstitution,
+  onOpenUnit,
   municipalities,
   contracts,
   letters,
@@ -80,6 +92,8 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
   onJumpToLetters,
   onToast,
 }) => {
+  const [unitToLink, setUnitToLink] = useState('');
+  const [linkingUnit, setLinkingUnit] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'todos' | MunicipalityStatus>('todos');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -98,6 +112,42 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
   const [file, setFile] = useState<File | null>(null);
 
   const canEdit = perms.can_manage_municipalities;
+  const canLinkUnits =
+    Boolean(onLinkUnitInstitution) &&
+    (portalUser.role === 'master_admin' || perms.can_manage_institutions);
+
+  const matchedUnits = useMemo(() => {
+    if (!units || institution.entity_type === 'parceiro') return [];
+    return units
+      .map((u) => ({ unit: u, match: getUnitInstitutionMatch(u, institution) }))
+      .filter((x): x is { unit: DashboardUnitDatabase; match: 'linked' | 'suggested' } => x.match !== null);
+  }, [institution, units]);
+
+  const availableUnitsToLink = useMemo(() => {
+    if (!units || institution.entity_type === 'parceiro') return [];
+    return units.filter((u) => getUnitInstitutionMatch(u, institution) !== 'linked');
+  }, [institution, units]);
+
+  const handleLinkSelectedUnit = async (targetUnitId: string) => {
+    if (!onLinkUnitInstitution || !targetUnitId) return;
+    setLinkingUnit(true);
+    try {
+      await onLinkUnitInstitution(targetUnitId, institution);
+      setUnitToLink('');
+    } finally {
+      setLinkingUnit(false);
+    }
+  };
+
+  const handleUnlinkUnit = async (targetUnitId: string) => {
+    if (!onLinkUnitInstitution) return;
+    setLinkingUnit(true);
+    try {
+      await onLinkUnitInstitution(targetUnitId, null);
+    } finally {
+      setLinkingUnit(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -203,6 +253,136 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Bloco: Unidades Geridas por esta Instituição */}
+      {institution.entity_type !== 'parceiro' && units && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00609e]" />
+              <div>
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  Unidades Geridas por esta Instituição ({matchedUnits.length})
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Vincule as unidades de saúde operadas por <strong>{institution.nome_fantasia}</strong>.
+                  O vínculo também aparece e pode ser alterado no cadastro de cada unidade.
+                </p>
+              </div>
+            </div>
+
+            {canLinkUnits && availableUnitsToLink.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={unitToLink}
+                  onChange={(e) => setUnitToLink(e.target.value)}
+                  className="h-9 min-w-[210px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800"
+                >
+                  <option value="">Selecionar unidade para vincular...</option>
+                  {availableUnitsToLink.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.unidade.nome} ({u.unidade.municipio})
+                      {u.unidade.gestora && u.unidade.institution_id ? ` — atual: ${u.unidade.gestora}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!unitToLink || linkingUnit}
+                  onClick={() => void handleLinkSelectedUnit(unitToLink)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] disabled:opacity-50 cursor-pointer"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  Vincular Unidade
+                </button>
+              </div>
+            )}
+          </div>
+
+          {matchedUnits.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center text-xs text-slate-500">
+              Nenhuma unidade vinculada a esta instituição ainda. Selecione uma unidade no campo acima para associar.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                    <th className="px-4 py-2.5">Unidade</th>
+                    <th className="px-4 py-2.5">Município / UF</th>
+                    <th className="px-4 py-2.5">Competência</th>
+                    <th className="px-4 py-2.5">Vínculo</th>
+                    <th className="px-4 py-2.5 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {matchedUnits.map(({ unit, match }) => (
+                    <tr key={unit.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">
+                        {unit.unidade.nome}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">
+                        {unit.unidade.municipio}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">
+                        {unit.unidade.competencia_destaque}
+                      </td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        {match === 'linked' ? (
+                          <span className="text-[11px] font-semibold text-emerald-700">
+                            Vinculada
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-amber-700">
+                            Sugestão por nome
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {match === 'suggested' && canLinkUnits && (
+                            <button
+                              type="button"
+                              disabled={linkingUnit}
+                              onClick={() => void handleLinkSelectedUnit(unit.id)}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                            >
+                              <Link2 className="h-3 w-3" />
+                              Confirmar
+                            </button>
+                          )}
+                          {onOpenUnit && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenUnit(unit.id)}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2 text-[11px] font-semibold text-[#00609e] hover:bg-slate-50 cursor-pointer"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              Abrir painel
+                            </button>
+                          )}
+                          {match === 'linked' && canLinkUnits && (
+                            <button
+                              type="button"
+                              disabled={linkingUnit}
+                              onClick={() => void handleUnlinkUnit(unit.id)}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2 text-[11px] font-medium text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                              title="Desvincular unidade desta instituição"
+                            >
+                              <Unlink className="h-3 w-3" />
+                              Desvincular
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <input

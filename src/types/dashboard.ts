@@ -159,6 +159,7 @@ export interface DashboardDatabase {
   unidade: {
     nome: string;
     gestora: string;
+    institution_id?: string;
     municipio: string;
     competencia_destaque: string;
   };

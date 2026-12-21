@@ -18,12 +18,14 @@ import {
   PARTNER_SEGMENT_OPTIONS,
   UpsertInstitutionInput,
   deleteInstitutionRecord,
+  getUnitInstitutionMatch,
   listAuthorizedInstitutions,
   saveInstitution,
   toggleInstitutionStatus,
 } from '../services/institutions';
 import { getEffectiveInstitutionPermissions } from '../services/rbac';
 import {
+  DashboardUnitDatabase,
   Institution,
   InstitutionEntityType,
   InstitutionStatus,
@@ -34,6 +36,9 @@ import { InstitutionDetailView } from './InstitutionDetailView';
 interface InstitutionsModuleProps {
   portalUser: PortalUser;
   entityType?: InstitutionEntityType;
+  units?: DashboardUnitDatabase[];
+  onLinkUnitInstitution?: (unitId: string, institution: Institution | null) => Promise<void>;
+  onOpenUnit?: (unitId: string) => void;
   onToast: (msg: string) => void;
   onInstitutionsLoaded?: (list: Institution[]) => void;
 }
@@ -57,6 +62,9 @@ const EMPTY_FORM: UpsertInstitutionInput = {
 export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   portalUser,
   entityType = 'instituicao',
+  units,
+  onLinkUnitInstitution,
+  onOpenUnit,
   onToast,
   onInstitutionsLoaded,
 }) => {
@@ -279,6 +287,9 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
       <InstitutionDetailView
         institution={selectedInstitution}
         portalUser={portalUser}
+        units={units}
+        onLinkUnitInstitution={onLinkUnitInstitution}
+        onOpenUnit={onOpenUnit}
         onBack={() => setSelectedInstId(null)}
         onToast={onToast}
         onInstitutionUpdated={(updated) =>
@@ -469,6 +480,36 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                       <div className="flex justify-between gap-2">
                         <dt className="text-slate-500">Responsável</dt>
                         <dd className="truncate text-slate-800">{inst.responsavel_legal}</dd>
+                      </div>
+                    )}
+                    {!isPartner && units && (
+                      <div className="border-t border-slate-100 pt-2">
+                        <dt className="text-slate-500 mb-1">Unidades geridas</dt>
+                        <dd className="text-slate-800">
+                          {(() => {
+                            const matched = units.filter((u) => getUnitInstitutionMatch(u, inst) !== null);
+                            if (matched.length === 0) {
+                              return <span className="text-slate-400">Nenhuma unidade vinculada</span>;
+                            }
+                            return (
+                              <ul className="space-y-1">
+                                {matched.map((u) => {
+                                  const kind = getUnitInstitutionMatch(u, inst);
+                                  return (
+                                    <li key={u.id} className="flex items-center justify-between gap-2">
+                                      <span className="truncate font-semibold text-[#00609e]">
+                                        {u.unidade.nome}
+                                      </span>
+                                      <span className="shrink-0 text-[10px] text-slate-400">
+                                        {kind === 'linked' ? 'Vinculada' : 'Mesmo nome'}
+                                      </span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            );
+                          })()}
+                        </dd>
                       </div>
                     )}
                   </dl>

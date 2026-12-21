@@ -42,6 +42,7 @@ import {
   DashboardUnitDatabase,
   IndicadorCatalogoItem,
   IndicadorMeta,
+  Institution,
   OuvidoriaRegistro,
   PortalUser,
   PrioridadeAlerta,
@@ -86,6 +87,7 @@ import {
   resetDatabaseToSeed,
   slugifyUnitId,
 } from '../services/storage';
+import { listAuthorizedInstitutions } from '../services/institutions';
 
 interface AdminPanelProps {
   db: DashboardUnitDatabase;
@@ -238,10 +240,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [unitEditId, setUnitEditId] = useState<string | null>(null);
   const [unitNome, setUnitNome] = useState('');
   const [unitGestora, setUnitGestora] = useState('Hemera Gestão');
+  const [unitInstitutionId, setUnitInstitutionId] = useState('');
+  const [registeredInstitutions, setRegisteredInstitutions] = useState<Institution[]>([]);
   const [unitMunicipio, setUnitMunicipio] = useState('');
   const [unitCompetencia, setUnitCompetencia] = useState('Dezembro / 2026');
   const [unitMetaOuvidoria, setUnitMetaOuvidoria] = useState('80');
   const [confirmDeleteUnitId, setConfirmDeleteUnitId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (activeTab !== 'unidades') return;
+    let cancelled = false;
+    listAuthorizedInstitutions(portalUser)
+      .then((list) => {
+        if (!cancelled) {
+          setRegisteredInstitutions(list.filter((i) => i.entity_type !== 'parceiro'));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRegisteredInstitutions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, portalUser]);
 
   // --- Form 1: Indicadores de Meta (apenas variáveis primárias) ---
   const [indEditId, setIndEditId] = useState<string | null>(null);
@@ -1388,6 +1409,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setUnitEditId(null);
     setUnitNome('');
     setUnitGestora('Hemera Gestão');
+    setUnitInstitutionId('');
     setUnitMunicipio('');
     setUnitCompetencia('Dezembro / 2026');
     setUnitMetaOuvidoria('80');
@@ -1402,16 +1424,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (unitEditId) {
       const targetUnit = units.find((u) => u.id === unitEditId);
       if (!targetUnit) return;
+      const unidadePayload: DashboardUnitDatabase['unidade'] = {
+        nome: unitNome.trim(),
+        gestora: unitGestora.trim() || 'Hemera Gestão',
+        municipio: unitMunicipio.trim() || 'SC',
+        competencia_destaque: unitCompetencia.trim() || 'Competência Atual',
+      };
+      if (unitInstitutionId.trim()) {
+        unidadePayload.institution_id = unitInstitutionId.trim();
+      }
       if (targetUnit.id === db.id) {
         onUpdateDb(
           {
             ...db,
-            unidade: {
-              nome: unitNome.trim(),
-              gestora: unitGestora.trim() || 'Hemera Gestão',
-              municipio: unitMunicipio.trim() || 'SC',
-              competencia_destaque: unitCompetencia.trim() || 'Competência Atual',
-            },
+            unidade: unidadePayload,
             meta_ouvidoria_pct: Math.min(
               100,
               Math.max(1, Number(unitMetaOuvidoria) || 80)
@@ -1423,12 +1449,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         onSelectAdminUnit(targetUnit.id);
         await onCreateUnit({
           ...targetUnit,
-          unidade: {
-            nome: unitNome.trim(),
-            gestora: unitGestora.trim() || 'Hemera Gestão',
-            municipio: unitMunicipio.trim() || 'SC',
-            competencia_destaque: unitCompetencia.trim() || 'Competência Atual',
-          },
+          unidade: unidadePayload,
           meta_ouvidoria_pct: Math.min(
             100,
             Math.max(1, Number(unitMetaOuvidoria) || 80)
@@ -1453,6 +1474,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       id: baseId,
       nome: unitNome,
       gestora: unitGestora,
+      institution_id: unitInstitutionId || undefined,
       municipio: unitMunicipio,
       competencia_destaque: unitCompetencia,
       meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitMetaOuvidoria) || 80)),
@@ -1781,15 +1803,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Entidade Gestora / Contrato
+                  Instituição Gestora / Contrato
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={unitGestora}
-                  onChange={(e) => setUnitGestora(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
-                />
+                {registeredInstitutions.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <select
+                      value={unitInstitutionId}
+                      onChange={(e) => {
+                        const selectedId = e.target.value;
+                        setUnitInstitutionId(selectedId);
+                        if (selectedId) {
+                          const found = registeredInstitutions.find((i) => i.id === selectedId);
+                          if (found) setUnitGestora(found.nome_fantasia);
+                        }
+                      }}
+                      className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                    >
+                      <option value="">Outra / não vinculada (texto livre)</option>
+                      {registeredInstitutions.map((inst) => (
+                        <option key={inst.id} value={inst.id}>
+                          {inst.nome_fantasia} ({inst.cnpj})
+                          {inst.status === 'inativo' ? ' — Inativa' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {!unitInstitutionId && (
+                      <input
+                        type="text"
+                        required
+                        placeholder="Informe o nome da entidade gestora"
+                        value={unitGestora}
+                        onChange={(e) => setUnitGestora(e.target.value)}
+                        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={unitGestora}
+                    onChange={(e) => setUnitGestora(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
+                  />
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">
@@ -1893,7 +1950,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">{u.unidade.gestora}</td>
+                      <td className="px-4 py-3 text-slate-600">
+                        <div>{u.unidade.gestora}</div>
+                        {u.unidade.institution_id && (
+                          <div className="text-[10px] font-semibold text-emerald-700">
+                            Instituição vinculada
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-slate-600">{u.unidade.municipio}</td>
                       <td className="px-4 py-3 text-right font-mono">
                         {formatNumberBR(total)}
@@ -1914,6 +1978,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             setUnitEditId(u.id);
                             setUnitNome(u.unidade.nome);
                             setUnitGestora(u.unidade.gestora);
+                            setUnitInstitutionId(u.unidade.institution_id || '');
                             setUnitMunicipio(u.unidade.municipio);
                             setUnitCompetencia(u.unidade.competencia_destaque);
                             setUnitMetaOuvidoria(String(u.meta_ouvidoria_pct));

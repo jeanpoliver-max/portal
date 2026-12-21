@@ -123,6 +123,9 @@ export function slugifyInstitutionId(gestoraNome?: string | null): string {
 }
 
 export function resolveInstitutionIdForUnit(unitDb: DashboardDatabase): string {
+  if (unitDb.unidade.institution_id && unitDb.unidade.institution_id.trim()) {
+    return unitDb.unidade.institution_id.trim();
+  }
   return slugifyInstitutionId(unitDb.unidade.gestora);
 }
 

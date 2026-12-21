@@ -86,6 +86,7 @@ export function createNewUnitDatabase(params: {
   id: string;
   nome: string;
   gestora: string;
+  institution_id?: string;
   municipio: string;
   competencia_destaque: string;
   meta_ouvidoria_pct?: number;
@@ -97,6 +98,7 @@ export function createNewUnitDatabase(params: {
     unidade: {
       nome: params.nome.trim(),
       gestora: params.gestora.trim() || 'Hemera Gestão',
+      ...(params.institution_id?.trim() ? { institution_id: params.institution_id.trim() } : {}),
       municipio: params.municipio.trim() || 'SC',
       competencia_destaque: params.competencia_destaque.trim() || 'Competência Atual',
     },

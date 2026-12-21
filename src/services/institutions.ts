@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import {
+  DashboardUnitDatabase,
   Institution,
   InstitutionCnd,
   InstitutionCndSemaphore,
@@ -70,6 +71,35 @@ export const PARTNER_SEGMENT_OPTIONS: string[] = [
   'Empresa Coligada',
   'Outro',
 ];
+
+export function normalizeInstitutionMatchText(value?: string | null): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function getUnitInstitutionMatch(
+  unit: DashboardUnitDatabase,
+  inst: Institution
+): 'linked' | 'suggested' | null {
+  if (unit.unidade.institution_id) {
+    return unit.unidade.institution_id === inst.id ? 'linked' : null;
+  }
+  const unitGestoraNorm = normalizeInstitutionMatchText(unit.unidade.gestora);
+  if (!unitGestoraNorm) return null;
+  const fantNorm = normalizeInstitutionMatchText(inst.nome_fantasia);
+  const razaoNorm = normalizeInstitutionMatchText(inst.razao_social);
+  if (
+    (fantNorm && unitGestoraNorm === fantNorm) ||
+    (razaoNorm && unitGestoraNorm === razaoNorm)
+  ) {
+    return 'suggested';
+  }
+  return null;
+}
 
 export const MUNICIPALITY_STATUS_OPTIONS: MunicipalityStatus[] = [
   'Qualificado',

@@ -618,9 +618,10 @@ service cloud.firestore {
     function isValidUnidadeMeta(u) {
       return u is map
         && u.keys().hasAll(['nome', 'gestora', 'municipio', 'competencia_destaque'])
-        && u.keys().hasOnly(['nome', 'gestora', 'municipio', 'competencia_destaque'])
+        && u.keys().hasOnly(['nome', 'gestora', 'municipio', 'competencia_destaque', 'institution_id'])
         && u.nome is string && u.nome.size() >= 1 && u.nome.size() <= 200
         && u.gestora is string && u.gestora.size() >= 1 && u.gestora.size() <= 200
+        && (!('institution_id' in u) || u.institution_id == '' || isValidId(u.institution_id))
         && u.municipio is string && u.municipio.size() >= 1 && u.municipio.size() <= 160
         && u.competencia_destaque is string && u.competencia_destaque.size() >= 1 && u.competencia_destaque.size() <= 80;
     }

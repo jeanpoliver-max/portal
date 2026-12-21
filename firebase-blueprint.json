@@ -12,7 +12,7 @@
         },
         "unidade": {
           "type": "object",
-          "description": "Dados institucionais da unidade de saúde"
+          "description": "Dados institucionais da unidade de saúde (inclui nome, gestora, municipio, competencia_destaque e institution_id opcional)"
         },
         "meta_ouvidoria_pct": {
           "type": "number",
