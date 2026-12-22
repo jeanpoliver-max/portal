@@ -21,10 +21,12 @@ import {
 import {
   BR_UFS,
   MUNICIPALITY_STATUS_OPTIONS,
+  OFFICIAL_LETTER_DOC_TYPES,
   OFFICIAL_LETTER_STATUS_OPTIONS,
   deleteInstitutionContract,
   deleteMunicipality,
   deleteOfficialLetter,
+  evaluateCndSemaphore,
   evaluateContractStatus,
   getTodaySaoPauloIso,
   getUnitInstitutionMatch,
@@ -32,6 +34,7 @@ import {
   saveInstitutionContract,
   saveMunicipality,
   saveOfficialLetter,
+  updatePartnerLinkedUnits,
 } from '../services/institutions';
 import {
   DashboardUnitDatabase,
@@ -42,6 +45,7 @@ import {
   Municipality,
   MunicipalityStatus,
   OfficialLetter,
+  OfficialLetterDocType,
   OfficialLetterStatus,
   PortalUser,
 } from '../types/dashboard';
@@ -67,6 +71,7 @@ interface MunicipalitiesTabProps {
   perms: InstitutionPermissions;
   units?: DashboardUnitDatabase[];
   onLinkUnitInstitution?: (unitId: string, institution: Institution | null) => Promise<void>;
+  onInstitutionUpdated?: (inst: Institution) => void;
   onOpenUnit?: (unitId: string) => void;
   municipalities: Municipality[];
   contracts: InstitutionContract[];
@@ -83,6 +88,7 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
   perms,
   units,
   onLinkUnitInstitution,
+  onInstitutionUpdated,
   onOpenUnit,
   municipalities,
   contracts,
@@ -111,39 +117,97 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
   const [observacoes, setObservacoes] = useState('');
   const [file, setFile] = useState<File | null>(null);
 
+  const isPartner = institution.entity_type === 'parceiro';
   const canEdit = perms.can_manage_municipalities;
-  const canLinkUnits =
-    Boolean(onLinkUnitInstitution) &&
-    (portalUser.role === 'master_admin' || perms.can_manage_institutions);
+  const canLinkUnits = isPartner
+    ? portalUser.role === 'master_admin' ||
+      perms.can_manage_institutions ||
+      perms.can_manage_municipalities
+    : Boolean(onLinkUnitInstitution) &&
+      (portalUser.role === 'master_admin' || perms.can_manage_institutions);
+
+  const partnerLinkedIds = useMemo(
+    () => institution.linked_unit_ids || [],
+    [institution.linked_unit_ids]
+  );
 
   const matchedUnits = useMemo(() => {
-    if (!units || institution.entity_type === 'parceiro') return [];
+    if (!units) return [];
+    if (isPartner) {
+      const idSet = new Set(partnerLinkedIds);
+      return units
+        .filter((u) => idSet.has(u.id))
+        .map((unit) => ({ unit, match: 'linked' as const }));
+    }
     return units
       .map((u) => ({ unit: u, match: getUnitInstitutionMatch(u, institution) }))
-      .filter((x): x is { unit: DashboardUnitDatabase; match: 'linked' | 'suggested' } => x.match !== null);
-  }, [institution, units]);
+      .filter(
+        (x): x is { unit: DashboardUnitDatabase; match: 'linked' | 'suggested' } =>
+          x.match !== null
+      );
+  }, [institution, isPartner, partnerLinkedIds, units]);
 
   const availableUnitsToLink = useMemo(() => {
-    if (!units || institution.entity_type === 'parceiro') return [];
+    if (!units) return [];
+    if (isPartner) {
+      const idSet = new Set(partnerLinkedIds);
+      return units.filter((u) => !idSet.has(u.id));
+    }
     return units.filter((u) => getUnitInstitutionMatch(u, institution) !== 'linked');
-  }, [institution, units]);
+  }, [institution, isPartner, partnerLinkedIds, units]);
 
   const handleLinkSelectedUnit = async (targetUnitId: string) => {
-    if (!onLinkUnitInstitution || !targetUnitId) return;
+    if (!targetUnitId) return;
     setLinkingUnit(true);
     try {
+      if (isPartner) {
+        const target = units?.find((u) => u.id === targetUnitId);
+        const nextIds = Array.from(new Set([...partnerLinkedIds, targetUnitId]));
+        const updated = await updatePartnerLinkedUnits(
+          portalUser,
+          institution,
+          nextIds,
+          `Unidade vinculada ao cliente/parceiro ${institution.nome_fantasia}: ${target?.unidade.nome || targetUnitId}.`
+        );
+        onInstitutionUpdated?.(updated);
+        setUnitToLink('');
+        onToast(
+          `Unidade "${target?.unidade.nome || targetUnitId}" vinculada a ${institution.nome_fantasia}.`
+        );
+        return;
+      }
+      if (!onLinkUnitInstitution) return;
       await onLinkUnitInstitution(targetUnitId, institution);
       setUnitToLink('');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Erro ao vincular unidade.');
     } finally {
       setLinkingUnit(false);
     }
   };
 
   const handleUnlinkUnit = async (targetUnitId: string) => {
-    if (!onLinkUnitInstitution) return;
     setLinkingUnit(true);
     try {
+      if (isPartner) {
+        const target = units?.find((u) => u.id === targetUnitId);
+        const nextIds = partnerLinkedIds.filter((id) => id !== targetUnitId);
+        const updated = await updatePartnerLinkedUnits(
+          portalUser,
+          institution,
+          nextIds,
+          `Unidade desvinculada do cliente/parceiro ${institution.nome_fantasia}: ${target?.unidade.nome || targetUnitId}.`
+        );
+        onInstitutionUpdated?.(updated);
+        onToast(
+          `Unidade "${target?.unidade.nome || targetUnitId}" desvinculada.`
+        );
+        return;
+      }
+      if (!onLinkUnitInstitution) return;
       await onLinkUnitInstitution(targetUnitId, null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Erro ao desvincular unidade.');
     } finally {
       setLinkingUnit(false);
     }
@@ -253,19 +317,28 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Bloco: Unidades Geridas por esta Instituição */}
-      {institution.entity_type !== 'parceiro' && units && (
+      {/* Bloco: Unidades Vinculadas (Instituição Gestora ou Cliente/Parceiro) */}
+      {units && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
-              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00609e]" />
+              <Building2 className={`mt-0.5 h-4 w-4 shrink-0 ${isPartner ? 'text-teal-700' : 'text-[#00609e]'}`} />
               <div>
                 <h3 className="font-display text-sm font-bold text-slate-900">
-                  Unidades Geridas por esta Instituição ({matchedUnits.length})
+                  {isPartner
+                    ? `Unidades Vinculadas a este Cliente / Parceiro (${matchedUnits.length})`
+                    : `Unidades Geridas por esta Instituição (${matchedUnits.length})`}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Vincule as unidades de saúde operadas por <strong>{institution.nome_fantasia}</strong>.
-                  O vínculo também aparece e pode ser alterado no cadastro de cada unidade.
+                  {isPartner ? (
+                    <>
+                      Vincule as unidades atendidas por <strong>{institution.nome_fantasia}</strong> para classificar contratos, ofícios, orçamentos e propostas por município e unidade. Este vínculo não altera a instituição gestora da unidade.
+                    </>
+                  ) : (
+                    <>
+                      Vincule as unidades de saúde operadas por <strong>{institution.nome_fantasia}</strong>. O vínculo também aparece e pode ser alterado no cadastro de cada unidade.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -281,7 +354,9 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
                   {availableUnitsToLink.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.unidade.nome} ({u.unidade.municipio})
-                      {u.unidade.gestora && u.unidade.institution_id ? ` — atual: ${u.unidade.gestora}` : ''}
+                      {!isPartner && u.unidade.gestora && u.unidade.institution_id
+                        ? ` — atual: ${u.unidade.gestora}`
+                        : ''}
                     </option>
                   ))}
                 </select>
@@ -289,7 +364,9 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
                   type="button"
                   disabled={!unitToLink || linkingUnit}
                   onClick={() => void handleLinkSelectedUnit(unitToLink)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] disabled:opacity-50 cursor-pointer"
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${
+                    isPartner ? 'bg-teal-700 hover:bg-teal-800' : 'bg-[#00609e] hover:bg-[#004b7d]'
+                  }`}
                 >
                   <Link2 className="h-3.5 w-3.5" />
                   Vincular Unidade
@@ -300,7 +377,9 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
 
           {matchedUnits.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center text-xs text-slate-500">
-              Nenhuma unidade vinculada a esta instituição ainda. Selecione uma unidade no campo acima para associar.
+              {isPartner
+                ? 'Nenhuma unidade vinculada a este cliente/parceiro ainda. Selecione uma unidade acima para organizar contratos e propostas por unidade.'
+                : 'Nenhuma unidade vinculada a esta instituição ainda. Selecione uma unidade no campo acima para associar.'}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -475,7 +554,7 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
                           onClick={() => onJumpToLetters(m.id)}
                           className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                         >
-                          {letCount} ofício(s)
+                          {letCount} {isPartner ? 'registro(s)' : 'ofício(s)'}
                         </button>
                       </div>
                     </td>
@@ -701,6 +780,7 @@ interface ContractsTabProps {
   institution: Institution;
   portalUser: PortalUser;
   perms: InstitutionPermissions;
+  units?: DashboardUnitDatabase[];
   municipalities: Municipality[];
   contracts: InstitutionContract[];
   initialMunicipalityFilter: string;
@@ -712,6 +792,7 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
   institution,
   portalUser,
   perms,
+  units,
   municipalities,
   contracts,
   initialMunicipalityFilter,
@@ -719,6 +800,7 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
   onToast,
 }) => {
   const [munFilter, setMunFilter] = useState(initialMunicipalityFilter || 'todos');
+  const [unitFilter, setUnitFilter] = useState('todos');
   const [statusFilter, setStatusFilter] = useState<'todos' | InstitutionContractStatus>('todos');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<InstitutionContract | null>(null);
@@ -726,6 +808,7 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
   const [saving, setSaving] = useState(false);
 
   const [municipalityId, setMunicipalityId] = useState('');
+  const [unitId, setUnitId] = useState('');
   const [numeroContrato, setNumeroContrato] = useState('');
   const [objeto, setObjeto] = useState('');
   const [dataInicio, setDataInicio] = useState(getTodaySaoPauloIso());
@@ -737,24 +820,67 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
   const [observacoes, setObservacoes] = useState('');
   const [file, setFile] = useState<File | null>(null);
 
+  const isPartner = institution.entity_type === 'parceiro';
   const canEdit = perms.can_manage_contracts;
+
+  const preferredUnitIds = useMemo(() => {
+    if (isPartner) return new Set(institution.linked_unit_ids || []);
+    return new Set(
+      (units || [])
+        .filter((u) => getUnitInstitutionMatch(u, institution) !== null)
+        .map((u) => u.id)
+    );
+  }, [institution, isPartner, units]);
+
+  const sortedUnits = useMemo(() => {
+    if (!units) return { linked: [] as DashboardUnitDatabase[], others: [] as DashboardUnitDatabase[] };
+    const linked: DashboardUnitDatabase[] = [];
+    const others: DashboardUnitDatabase[] = [];
+    for (const u of units) {
+      if (preferredUnitIds.has(u.id)) linked.push(u);
+      else others.push(u);
+    }
+    return { linked, others };
+  }, [preferredUnitIds, units]);
 
   const enriched = useMemo(
     () => contracts.map((c) => ({ contract: c, evalStatus: evaluateContractStatus(c) })),
     [contracts]
   );
 
+  const scopedForSummary = useMemo(
+    () =>
+      enriched.filter(({ contract }) => {
+        if (munFilter !== 'todos' && contract.municipality_id !== munFilter) return false;
+        if (unitFilter !== 'todos' && (contract.unit_id || '') !== unitFilter) return false;
+        return true;
+      }),
+    [enriched, munFilter, unitFilter]
+  );
+
+  const summary = useMemo(() => {
+    let verde = 0;
+    let amarelo = 0;
+    let vermelho = 0;
+    for (const item of scopedForSummary) {
+      if (item.evalStatus.level === 'verde') verde += 1;
+      else if (item.evalStatus.level === 'amarelo') amarelo += 1;
+      else vermelho += 1;
+    }
+    return { total: scopedForSummary.length, verde, amarelo, vermelho };
+  }, [scopedForSummary]);
+
   const filtered = useMemo(() => {
-    return enriched.filter(({ contract, evalStatus }) => {
-      if (munFilter !== 'todos' && contract.municipality_id !== munFilter) return false;
+    return scopedForSummary.filter(({ evalStatus }) => {
       if (statusFilter !== 'todos' && evalStatus.status !== statusFilter) return false;
       return true;
     });
-  }, [enriched, munFilter, statusFilter]);
+  }, [scopedForSummary, statusFilter]);
 
   const openCreate = () => {
     setEditing(null);
     setMunicipalityId(munFilter !== 'todos' ? munFilter : municipalities[0]?.id || '');
+    setUnitId(unitFilter !== 'todos' ? unitFilter : '');
     setNumeroContrato('');
     setObjeto('');
     setDataInicio(getTodaySaoPauloIso());
@@ -771,6 +897,7 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
   const openEdit = (c: InstitutionContract) => {
     setEditing(c);
     setMunicipalityId(c.municipality_id);
+    setUnitId(c.unit_id || '');
     setNumeroContrato(c.numero_contrato);
     setObjeto(c.objeto);
     setDataInicio(c.data_inicio);
@@ -798,12 +925,21 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
         return;
       }
     }
+    const selectedUnit = unitId ? units?.find((u) => u.id === unitId) : undefined;
+    const resolvedUnitNome = selectedUnit
+      ? selectedUnit.unidade.nome
+      : unitId && editing?.unit_id === unitId
+      ? editing.unit_nome || null
+      : null;
+
     setSaving(true);
     try {
       await saveInstitutionContract(portalUser, institution, {
         id: editing?.id,
         municipality_id: mun.id,
         municipality_nome: `${mun.nome}/${mun.uf}`,
+        unit_id: unitId || null,
+        unit_nome: resolvedUnitNome,
         numero_contrato: numeroContrato,
         objeto,
         data_inicio: dataInicio,
@@ -827,6 +963,26 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Resumo semáforo de vigência dos contratos */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+          <p className="text-[11px] font-medium text-slate-500">Total de Contratos</p>
+          <p className="mt-0.5 font-display text-xl font-bold text-slate-900 tabular-nums">{summary.total}</p>
+        </div>
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5">
+          <p className="text-[11px] font-medium text-emerald-800">Vigentes (Verde)</p>
+          <p className="mt-0.5 font-display text-xl font-bold text-emerald-700 tabular-nums">{summary.verde}</p>
+        </div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5">
+          <p className="text-[11px] font-medium text-amber-800">A Vencer (Amarelo)</p>
+          <p className="mt-0.5 font-display text-xl font-bold text-amber-700 tabular-nums">{summary.amarelo}</p>
+        </div>
+        <div className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5">
+          <p className="text-[11px] font-medium text-red-800">Encerrados / Rescindidos</p>
+          <p className="mt-0.5 font-display text-xl font-bold text-red-700 tabular-nums">{summary.vermelho}</p>
+        </div>
+      </div>
+
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -841,6 +997,33 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
               </option>
             ))}
           </select>
+          {units && units.length > 0 && (
+            <select
+              value={unitFilter}
+              onChange={(e) => setUnitFilter(e.target.value)}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+            >
+              <option value="todos">Todas as unidades</option>
+              {sortedUnits.linked.length > 0 && (
+                <optgroup label="Vinculadas">
+                  {sortedUnits.linked.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.unidade.nome}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {sortedUnits.others.length > 0 && (
+                <optgroup label={sortedUnits.linked.length > 0 ? 'Outras unidades' : 'Unidades do portal'}>
+                  {sortedUnits.others.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.unidade.nome}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          )}
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'todos' | InstitutionContractStatus)}
@@ -869,7 +1052,7 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
 
       {municipalities.length === 0 && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          Cadastre ao menos um município na aba <strong>Municípios</strong> para vincular contratos.
+          Cadastre ao menos um município na aba <strong>Municípios e Unidades</strong> para vincular contratos.
         </div>
       )}
 
@@ -882,7 +1065,7 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
           <table className="w-full border-collapse text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
-                <th className="px-4 py-3">Nº Contrato / Município</th>
+                <th className="px-4 py-3">Nº Contrato / Município / Unidade</th>
                 <th className="px-4 py-3">Objeto</th>
                 <th className="px-4 py-3">Vigência</th>
                 <th className="px-4 py-3">Valores</th>
@@ -909,6 +1092,12 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
                     <td className="px-4 py-3">
                       <p className="font-semibold text-slate-900">{c.numero_contrato}</p>
                       <p className="text-[11px] text-slate-500">{c.municipality_nome}</p>
+                      {c.unit_nome && (
+                        <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
+                          <Building2 className="h-3 w-3 shrink-0" />
+                          {c.unit_nome}
+                        </p>
+                      )}
                     </td>
                     <td className="max-w-xs px-4 py-3 text-slate-700">{c.objeto}</td>
                     <td className="px-4 py-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
@@ -1014,17 +1203,51 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Nº Contrato / Termo de Colaboração *
-                  </label>
-                  <input
-                    required
-                    value={numeroContrato}
-                    onChange={(e) => setNumeroContrato(e.target.value)}
-                    placeholder="Ex.: Termo nº 014/2026"
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
-                  />
+                  <label className="block text-xs font-medium text-slate-700">Unidade (opcional)</label>
+                  <select
+                    value={unitId}
+                    onChange={(e) => setUnitId(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                  >
+                    <option value="">Sem unidade específica</option>
+                    {sortedUnits.linked.length > 0 && (
+                      <optgroup label="Vinculadas">
+                        {sortedUnits.linked.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.unidade.nome} ({u.unidade.municipio})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {sortedUnits.others.length > 0 && (
+                      <optgroup label={sortedUnits.linked.length > 0 ? 'Outras unidades' : 'Unidades do portal'}>
+                        {sortedUnits.others.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.unidade.nome} ({u.unidade.municipio})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {editing?.unit_id &&
+                      !units?.some((u) => u.id === editing.unit_id) && (
+                        <option value={editing.unit_id}>
+                          {editing.unit_nome || editing.unit_id}
+                        </option>
+                      )}
+                  </select>
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Nº Contrato / Termo de Colaboração *
+                </label>
+                <input
+                  required
+                  value={numeroContrato}
+                  onChange={(e) => setNumeroContrato(e.target.value)}
+                  placeholder="Ex.: Termo nº 014/2026"
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
+                />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">Objeto / Serviço *</label>
@@ -1160,13 +1383,14 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
 };
 
 // ============================================================
-// ABA: OFÍCIOS
+// ABA: OFÍCIOS, ORÇAMENTOS, PROPOSTAS E CONTRATOS
 // ============================================================
 
 interface OfficialLettersTabProps {
   institution: Institution;
   portalUser: PortalUser;
   perms: InstitutionPermissions;
+  units?: DashboardUnitDatabase[];
   municipalities: Municipality[];
   contracts: InstitutionContract[];
   letters: OfficialLetter[];
@@ -1179,6 +1403,7 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
   institution,
   portalUser,
   perms,
+  units,
   municipalities,
   contracts,
   letters,
@@ -1187,6 +1412,8 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
   onToast,
 }) => {
   const [munFilter, setMunFilter] = useState(initialMunicipalityFilter || 'todos');
+  const [unitFilter, setUnitFilter] = useState('todos');
+  const [typeFilter, setTypeFilter] = useState<'todos' | OfficialLetterDocType>('todos');
   const [statusFilter, setStatusFilter] = useState<'todos' | OfficialLetterStatus>('todos');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<OfficialLetter | null>(null);
@@ -1194,9 +1421,13 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
   const [saving, setSaving] = useState(false);
 
   const [municipalityId, setMunicipalityId] = useState('');
+  const [unitId, setUnitId] = useState('');
   const [contractId, setContractId] = useState('');
+  const [tipoDocumento, setTipoDocumento] = useState<OfficialLetterDocType>('Ofício');
   const [numeroAno, setNumeroAno] = useState('');
   const [dataEmissao, setDataEmissao] = useState(getTodaySaoPauloIso());
+  const [dataValidade, setDataValidade] = useState('');
+  const [valorEstimado, setValorEstimado] = useState('');
   const [assunto, setAssunto] = useState('');
   const [destinatario, setDestinatario] = useState('');
   const [status, setStatus] = useState<OfficialLetterStatus>('Enviado');
@@ -1204,15 +1435,38 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
   const [letterFile, setLetterFile] = useState<File | null>(null);
   const [proofFile, setProofFile] = useState<File | null>(null);
 
+  const isPartner = institution.entity_type === 'parceiro';
   const canEdit = perms.can_manage_letters;
+
+  const preferredUnitIds = useMemo(() => {
+    if (isPartner) return new Set(institution.linked_unit_ids || []);
+    return new Set(
+      (units || [])
+        .filter((u) => getUnitInstitutionMatch(u, institution) !== null)
+        .map((u) => u.id)
+    );
+  }, [institution, isPartner, units]);
+
+  const sortedUnits = useMemo(() => {
+    if (!units) return { linked: [] as DashboardUnitDatabase[], others: [] as DashboardUnitDatabase[] };
+    const linked: DashboardUnitDatabase[] = [];
+    const others: DashboardUnitDatabase[] = [];
+    for (const u of units) {
+      if (preferredUnitIds.has(u.id)) linked.push(u);
+      else others.push(u);
+    }
+    return { linked, others };
+  }, [preferredUnitIds, units]);
 
   const filtered = useMemo(() => {
     return letters.filter((l) => {
       if (munFilter !== 'todos' && l.municipality_id !== munFilter) return false;
+      if (unitFilter !== 'todos' && (l.unit_id || '') !== unitFilter) return false;
+      if (typeFilter !== 'todos' && (l.tipo_documento || 'Ofício') !== typeFilter) return false;
       if (statusFilter !== 'todos' && l.status !== statusFilter) return false;
       return true;
     });
-  }, [letters, munFilter, statusFilter]);
+  }, [letters, munFilter, unitFilter, typeFilter, statusFilter]);
 
   const availableContractsForMun = useMemo(
     () => contracts.filter((c) => c.municipality_id === municipalityId),
@@ -1222,9 +1476,13 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
   const openCreate = () => {
     setEditing(null);
     setMunicipalityId(munFilter !== 'todos' ? munFilter : municipalities[0]?.id || '');
+    setUnitId(unitFilter !== 'todos' ? unitFilter : '');
     setContractId('');
+    setTipoDocumento(typeFilter !== 'todos' ? typeFilter : isPartner ? 'Proposta' : 'Ofício');
     setNumeroAno('');
     setDataEmissao(getTodaySaoPauloIso());
+    setDataValidade('');
+    setValorEstimado('');
     setAssunto('');
     setDestinatario('');
     setStatus('Enviado');
@@ -1237,9 +1495,13 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
   const openEdit = (l: OfficialLetter) => {
     setEditing(l);
     setMunicipalityId(l.municipality_id);
+    setUnitId(l.unit_id || '');
     setContractId(l.contract_id || '');
+    setTipoDocumento(l.tipo_documento || 'Ofício');
     setNumeroAno(l.numero_ano);
     setDataEmissao(l.data_emissao);
+    setDataValidade(l.data_validade || '');
+    setValorEstimado(l.valor_estimado != null ? String(l.valor_estimado) : '');
     setAssunto(l.assunto);
     setDestinatario(l.destinatario);
     setStatus(l.status);
@@ -1265,14 +1527,34 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
       if (err) { onToast(err); return; }
     }
     const ctr = contracts.find((c) => c.id === contractId);
+    const selectedUnit = unitId ? units?.find((u) => u.id === unitId) : undefined;
+    const resolvedUnitNome = selectedUnit
+      ? selectedUnit.unidade.nome
+      : unitId && editing?.unit_id === unitId
+      ? editing.unit_nome || null
+      : null;
+
+    const numericValor = valorEstimado.trim()
+      ? Number(valorEstimado.replace(/\./g, '').replace(',', '.'))
+      : null;
+    if (numericValor !== null && (Number.isNaN(numericValor) || numericValor < 0)) {
+      onToast('Informe um valor estimado válido.');
+      return;
+    }
+
     setSaving(true);
     try {
       await saveOfficialLetter(portalUser, institution, {
         id: editing?.id,
         municipality_id: mun.id,
         municipality_nome: `${mun.nome}/${mun.uf}`,
+        unit_id: unitId || null,
+        unit_nome: resolvedUnitNome,
         contract_id: ctr?.id || null,
         contract_numero: ctr?.numero_contrato || null,
+        tipo_documento: tipoDocumento,
+        valor_estimado: numericValor,
+        data_validade: dataValidade.trim() || null,
         numero_ano: numeroAno,
         data_emissao: dataEmissao,
         assunto,
@@ -1284,9 +1566,9 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
       });
       await onChanged();
       setModalOpen(false);
-      onToast(editing ? 'Ofício atualizado.' : 'Ofício cadastrado.');
+      onToast(editing ? `${tipoDocumento} atualizado.` : `${tipoDocumento} cadastrado.`);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Erro ao salvar ofício.');
+      onToast(err instanceof Error ? err.message : 'Erro ao salvar registro.');
     } finally {
       setSaving(false);
     }
@@ -1296,6 +1578,16 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as 'todos' | OfficialLetterDocType)}
+            className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+          >
+            <option value="todos">Todos os tipos</option>
+            {OFFICIAL_LETTER_DOC_TYPES.map((tp) => (
+              <option key={tp} value={tp}>{tp}</option>
+            ))}
+          </select>
           <select
             value={munFilter}
             onChange={(e) => setMunFilter(e.target.value)}
@@ -1308,6 +1600,33 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
               </option>
             ))}
           </select>
+          {units && units.length > 0 && (
+            <select
+              value={unitFilter}
+              onChange={(e) => setUnitFilter(e.target.value)}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+            >
+              <option value="todos">Todas as unidades</option>
+              {sortedUnits.linked.length > 0 && (
+                <optgroup label="Vinculadas">
+                  {sortedUnits.linked.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.unidade.nome}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {sortedUnits.others.length > 0 && (
+                <optgroup label={sortedUnits.linked.length > 0 ? 'Outras unidades' : 'Unidades do portal'}>
+                  {sortedUnits.others.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.unidade.nome}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          )}
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'todos' | OfficialLetterStatus)}
@@ -1328,131 +1647,181 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            Novo Ofício
+            Novo Registro
           </button>
         )}
       </div>
 
+      {municipalities.length === 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Cadastre ao menos um município na aba <strong>Municípios e Unidades</strong> para registrar ofícios, orçamentos ou propostas.
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         {filtered.length === 0 ? (
           <p className="p-8 text-center text-xs text-slate-500">
-            Nenhum ofício registrado para os filtros aplicados.
+            Nenhum ofício, orçamento ou proposta registrado para os filtros aplicados.
           </p>
         ) : (
           <table className="w-full border-collapse text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
-                <th className="px-4 py-3">Nº/Ano & Data</th>
-                <th className="px-4 py-3">Município / Destinatário</th>
-                <th className="px-4 py-3">Assunto & Contrato</th>
-                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Tipo / Nº & Data</th>
+                <th className="px-4 py-3">Município / Unidade / Destinatário</th>
+                <th className="px-4 py-3">Assunto, Contrato & Valor</th>
+                <th className="px-4 py-3">Validade & Status</th>
                 <th className="px-4 py-3">Anexos</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((l) => (
-                <tr key={l.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <p className="font-semibold text-slate-900">{l.numero_ano}</p>
-                    <p className="font-mono text-[11px] text-slate-500">{formatBrDate(l.data_emissao)}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-slate-800">{l.municipality_nome}</p>
-                    <p className="text-[11px] text-slate-500">{l.destinatario}</p>
-                  </td>
-                  <td className="max-w-xs px-4 py-3">
-                    <p className="text-slate-800">{l.assunto}</p>
-                    {l.contract_numero && (
-                      <p className="mt-0.5 text-[11px] text-[#00609e]">Contrato: {l.contract_numero}</p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 font-semibold text-slate-700 whitespace-nowrap">{l.status}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {l.file_name && perms.can_download && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await downloadInstitutionAttachment({
-                                institutionId: institution.id,
-                                subcollection: 'official_letters',
-                                docId: l.id,
-                                attachment: l,
-                                partSubcollection: 'arquivo_partes',
-                              });
-                              await recordAuditEvent({
-                                actor: portalUser,
-                                institution_id: institution.id,
-                                event_type: 'FILE_DOWNLOAD',
-                                target_project_or_unit: institution.nome_fantasia,
-                                target_entity: 'official_letter',
-                                target_id: l.id,
-                                action_summary: `Download de ofício ${l.numero_ano} (${l.file_name}).`,
-                              });
-                            } catch {
-                              onToast('Falha ao baixar PDF do ofício.');
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#00609e] hover:bg-slate-100 cursor-pointer"
-                        >
-                          <FileText className="h-3 w-3" /> Ofício
-                        </button>
+              {filtered.map((l) => {
+                const docType = l.tipo_documento || 'Ofício';
+                const validityEval = l.data_validade
+                  ? evaluateCndSemaphore(l.data_validade, institution.cnd_alerta_dias_padrao || 30)
+                  : null;
+                const valDot =
+                  validityEval?.level === 'verde'
+                    ? 'bg-emerald-500'
+                    : validityEval?.level === 'amarelo'
+                    ? 'bg-amber-500'
+                    : 'bg-red-500';
+                const valText =
+                  validityEval?.level === 'verde'
+                    ? 'text-emerald-700'
+                    : validityEval?.level === 'amarelo'
+                    ? 'text-amber-700'
+                    : 'text-red-700';
+
+                return (
+                  <tr key={l.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="mb-0.5 inline-block rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700">
+                        {docType}
+                      </span>
+                      <p className="font-semibold text-slate-900">{l.numero_ano}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{formatBrDate(l.data_emissao)}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-800">{l.municipality_nome}</p>
+                      {l.unit_nome && (
+                        <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
+                          <Building2 className="h-3 w-3 shrink-0" />
+                          {l.unit_nome}
+                        </p>
                       )}
-                      {l.proof_file_name && perms.can_download && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await downloadInstitutionAttachment({
-                                institutionId: institution.id,
-                                subcollection: 'official_letters',
-                                docId: l.id,
-                                attachment: {
-                                  file_name: l.proof_file_name,
-                                  file_type: l.proof_file_type,
-                                  storage_path: l.proof_storage_path,
-                                  storage_mode: l.proof_storage_mode,
-                                },
-                                partSubcollection: 'proof_partes',
-                              });
-                              await recordAuditEvent({
-                                actor: portalUser,
-                                institution_id: institution.id,
-                                event_type: 'FILE_DOWNLOAD',
-                                target_project_or_unit: institution.nome_fantasia,
-                                target_entity: 'official_letter_proof',
-                                target_id: l.id,
-                                action_summary: `Download de comprovante/resposta do ofício ${l.numero_ano}.`,
-                              });
-                            } catch {
-                              onToast('Falha ao baixar comprovante.');
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                        >
-                          <Download className="h-3 w-3" /> Comprovante
-                        </button>
+                      <p className="text-[11px] text-slate-500">{l.destinatario}</p>
+                    </td>
+                    <td className="max-w-xs px-4 py-3">
+                      <p className="text-slate-800">{l.assunto}</p>
+                      {l.contract_numero && (
+                        <p className="mt-0.5 text-[11px] text-[#00609e]">Contrato: {l.contract_numero}</p>
                       )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
-                      {canEdit && (
-                        <button type="button" onClick={() => openEdit(l)} className="rounded border border-slate-200 p-1.5 text-slate-600 hover:text-[#00609e] cursor-pointer">
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
+                      {l.valor_estimado != null && (
+                        <p className="mt-0.5 text-[11px] font-semibold text-slate-700">
+                          Valor: {formatBrl(l.valor_estimado)}
+                        </p>
                       )}
-                      {perms.can_delete && (
-                        <button type="button" onClick={() => setConfirmDelete(l)} className="rounded border border-slate-200 p-1.5 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <p className="font-semibold text-slate-700">{l.status}</p>
+                      {validityEval && l.data_validade && (
+                        <div className="mt-1">
+                          <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${valText}`}>
+                            <span className={`h-2 w-2 rounded-full ${valDot}`} />
+                            {formatBrDate(l.data_validade)}
+                          </span>
+                          <p className="text-[10px] text-slate-500">{validityEval.hint}</p>
+                        </div>
                       )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {l.file_name && perms.can_download && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await downloadInstitutionAttachment({
+                                  institutionId: institution.id,
+                                  subcollection: 'official_letters',
+                                  docId: l.id,
+                                  attachment: l,
+                                  partSubcollection: 'arquivo_partes',
+                                });
+                                await recordAuditEvent({
+                                  actor: portalUser,
+                                  institution_id: institution.id,
+                                  event_type: 'FILE_DOWNLOAD',
+                                  target_project_or_unit: institution.nome_fantasia,
+                                  target_entity: 'official_letter',
+                                  target_id: l.id,
+                                  action_summary: `Download de ${docType} ${l.numero_ano} (${l.file_name}).`,
+                                });
+                              } catch {
+                                onToast('Falha ao baixar PDF do documento.');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#00609e] hover:bg-slate-100 cursor-pointer"
+                          >
+                            <FileText className="h-3 w-3" /> {docType}
+                          </button>
+                        )}
+                        {l.proof_file_name && perms.can_download && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await downloadInstitutionAttachment({
+                                  institutionId: institution.id,
+                                  subcollection: 'official_letters',
+                                  docId: l.id,
+                                  attachment: {
+                                    file_name: l.proof_file_name,
+                                    file_type: l.proof_file_type,
+                                    storage_path: l.proof_storage_path,
+                                    storage_mode: l.proof_storage_mode,
+                                  },
+                                  partSubcollection: 'proof_partes',
+                                });
+                                await recordAuditEvent({
+                                  actor: portalUser,
+                                  institution_id: institution.id,
+                                  event_type: 'FILE_DOWNLOAD',
+                                  target_project_or_unit: institution.nome_fantasia,
+                                  target_entity: 'official_letter_proof',
+                                  target_id: l.id,
+                                  action_summary: `Download de comprovante/resposta do ${docType} ${l.numero_ano}.`,
+                                });
+                              } catch {
+                                onToast('Falha ao baixar comprovante.');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            <Download className="h-3 w-3" /> Comprovante
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {canEdit && (
+                          <button type="button" onClick={() => openEdit(l)} className="rounded border border-slate-200 p-1.5 text-slate-600 hover:text-[#00609e] cursor-pointer">
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {perms.can_delete && (
+                          <button type="button" onClick={() => setConfirmDelete(l)} className="rounded border border-slate-200 p-1.5 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -1460,10 +1829,10 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-2xl rounded-xl border border-slate-200 bg-white shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <h3 className="font-display text-base font-bold text-slate-900">
-                {editing ? 'Editar Ofício' : 'Novo Ofício'}
+                {editing ? `Editar ${tipoDocumento}` : `Novo ${tipoDocumento}`}
               </h3>
               <button type="button" onClick={() => setModalOpen(false)} className="cursor-pointer p-1">
                 <X className="h-4 w-4 text-slate-500" />
@@ -1471,6 +1840,19 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
             </div>
             <form onSubmit={(e) => void handleSave(e)} className="space-y-3.5 p-5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Tipo de Documento *</label>
+                  <select
+                    required
+                    value={tipoDocumento}
+                    onChange={(e) => setTipoDocumento(e.target.value as OfficialLetterDocType)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                  >
+                    {OFFICIAL_LETTER_DOC_TYPES.map((tp) => (
+                      <option key={tp} value={tp}>{tp}</option>
+                    ))}
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700">Município *</label>
                   <select
@@ -1488,6 +1870,40 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
                   </select>
                 </div>
                 <div>
+                  <label className="block text-xs font-medium text-slate-700">Unidade (opcional)</label>
+                  <select
+                    value={unitId}
+                    onChange={(e) => setUnitId(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                  >
+                    <option value="">Sem unidade específica</option>
+                    {sortedUnits.linked.length > 0 && (
+                      <optgroup label="Vinculadas">
+                        {sortedUnits.linked.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.unidade.nome} ({u.unidade.municipio})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {sortedUnits.others.length > 0 && (
+                      <optgroup label={sortedUnits.linked.length > 0 ? 'Outras unidades' : 'Unidades do portal'}>
+                        {sortedUnits.others.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.unidade.nome} ({u.unidade.municipio})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {editing?.unit_id &&
+                      !units?.some((u) => u.id === editing.unit_id) && (
+                        <option value={editing.unit_id}>
+                          {editing.unit_nome || editing.unit_id}
+                        </option>
+                      )}
+                  </select>
+                </div>
+                <div>
                   <label className="block text-xs font-medium text-slate-700">Contrato vinculado (opcional)</label>
                   <select
                     value={contractId}
@@ -1496,7 +1912,10 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
                   >
                     <option value="">Sem vínculo específico</option>
                     {availableContractsForMun.map((c) => (
-                      <option key={c.id} value={c.id}>{c.numero_contrato}</option>
+                      <option key={c.id} value={c.id}>
+                        {c.numero_contrato}
+                        {c.unit_nome ? ` — ${c.unit_nome}` : ''}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1506,7 +1925,7 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
                     required
                     value={numeroAno}
                     onChange={(e) => setNumeroAno(e.target.value)}
-                    placeholder="Ex.: Ofício nº 042/2026"
+                    placeholder={`Ex.: ${tipoDocumento} nº 042/2026`}
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
                   />
                 </div>
@@ -1517,6 +1936,24 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
                     type="date"
                     value={dataEmissao}
                     onChange={(e) => setDataEmissao(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Validade / Vigência (opcional)</label>
+                  <input
+                    type="date"
+                    value={dataValidade}
+                    onChange={(e) => setDataValidade(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Valor Estimado (R$, opcional)</label>
+                  <input
+                    value={valorEstimado}
+                    onChange={(e) => setValorEstimado(e.target.value)}
+                    placeholder="Ex.: 12500,00"
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
                   />
                 </div>
@@ -1552,10 +1989,19 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
                   className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Observações</label>
+                <textarea
+                  rows={2}
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs"
+                />
+              </div>
               {perms.can_upload && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">PDF do Ofício</label>
+                    <label className="block text-xs font-medium text-slate-700">PDF do Documento ({tipoDocumento})</label>
                     <input
                       type="file"
                       accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
@@ -1579,7 +2025,7 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
                 <button type="button" onClick={() => setModalOpen(false)} className="h-9 rounded-lg border border-slate-200 px-3 text-xs cursor-pointer">Cancelar</button>
                 <button type="submit" disabled={saving} className="h-9 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white cursor-pointer disabled:opacity-60">
-                  {saving ? 'Salvando...' : 'Salvar Ofício'}
+                  {saving ? 'Salvando...' : `Salvar ${tipoDocumento}`}
                 </button>
               </div>
             </form>
@@ -1590,9 +2036,9 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
       {confirmDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md rounded-xl border border-red-200 bg-white p-5 shadow-2xl space-y-4">
-            <h3 className="font-display text-base font-bold text-red-800">Excluir ofício?</h3>
+            <h3 className="font-display text-base font-bold text-red-800">Excluir registro?</h3>
             <p className="text-xs text-slate-600">
-              Confirma a exclusão do <strong>{confirmDelete.numero_ano}</strong>?
+              Confirma a exclusão de <strong>{confirmDelete.numero_ano}</strong>?
             </p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmDelete(null)} className="h-9 rounded-lg border border-slate-200 px-3 text-xs cursor-pointer">Cancelar</button>
@@ -1605,7 +2051,7 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
                     await deleteOfficialLetter(portalUser, institution, confirmDelete);
                     await onChanged();
                     setConfirmDelete(null);
-                    onToast('Ofício excluído.');
+                    onToast('Registro excluído.');
                   } finally {
                     setSaving(false);
                   }

@@ -368,7 +368,10 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
   };
 
   const managedUnitsCount = useMemo(() => {
-    if (isPartner || !units) return 0;
+    if (!units) return 0;
+    if (isPartner) {
+      return units.filter((u) => (institution.linked_unit_ids || []).includes(u.id)).length;
+    }
     return units.filter((u) => getUnitInstitutionMatch(u, institution) !== null).length;
   }, [institution, isPartner, units]);
 
@@ -377,12 +380,17 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
     { id: 'cnds', label: 'CNDs e Certidões', count: cndSummary.total, icon: FileCheck2 },
     {
       id: 'municipios',
-      label: isPartner ? 'Municípios' : 'Municípios e Unidades',
+      label: 'Municípios e Unidades',
       count: bundle.municipalities.length + managedUnitsCount,
       icon: MapPin,
     },
     { id: 'contratos', label: 'Contratos', count: bundle.contracts.length, icon: ScrollText },
-    { id: 'oficios', label: 'Ofícios', count: bundle.letters.length, icon: Mail },
+    {
+      id: 'oficios',
+      label: 'Ofícios e Propostas',
+      count: bundle.letters.length,
+      icon: Mail,
+    },
   ];
 
   return (
@@ -901,6 +909,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
           perms={perms}
           units={units}
           onLinkUnitInstitution={onLinkUnitInstitution}
+          onInstitutionUpdated={onInstitutionUpdated}
           onOpenUnit={onOpenUnit}
           municipalities={bundle.municipalities}
           contracts={bundle.contracts}
@@ -922,6 +931,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
           institution={institution}
           portalUser={portalUser}
           perms={perms}
+          units={units}
           municipalities={bundle.municipalities}
           contracts={bundle.contracts}
           initialMunicipalityFilter={munJumpFilter}
@@ -934,6 +944,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
           institution={institution}
           portalUser={portalUser}
           perms={perms}
+          units={units}
           municipalities={bundle.municipalities}
           contracts={bundle.contracts}
           letters={bundle.letters}

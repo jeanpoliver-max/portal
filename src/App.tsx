@@ -1254,6 +1254,12 @@ export default function App() {
               key="partners"
               entityType="parceiro"
               portalUser={portalUser}
+              units={store.units}
+              onOpenUnit={(unitId) => {
+                setSelectedUnitId(unitId);
+                updateUrlUnitParam(unitId);
+                setActiveView('portal');
+              }}
               onToast={showToast}
             />
           ) : activeView === 'master_access' && canOpenMasterAccess ? (

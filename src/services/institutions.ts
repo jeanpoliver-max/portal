@@ -29,6 +29,7 @@ import {
   Municipality,
   MunicipalityStatus,
   OfficialLetter,
+  OfficialLetterDocType,
   OfficialLetterStatus,
   PortalUser,
 } from '../types/dashboard';
@@ -106,6 +107,14 @@ export const MUNICIPALITY_STATUS_OPTIONS: MunicipalityStatus[] = [
   'Aguardando Retorno',
   'Ativo (Com Contrato)',
   'Inativo / Descadastrado',
+];
+
+export const OFFICIAL_LETTER_DOC_TYPES: OfficialLetterDocType[] = [
+  'Ofício',
+  'Orçamento',
+  'Proposta',
+  'Contrato',
+  'Outro',
 ];
 
 export const OFFICIAL_LETTER_STATUS_OPTIONS: OfficialLetterStatus[] = [
@@ -269,6 +278,9 @@ function hydrateInstitution(id: string, raw: Record<string, unknown>): Instituti
     email_contato: raw.email_contato ? String(raw.email_contato) : undefined,
     telefone_contato: raw.telefone_contato ? String(raw.telefone_contato) : undefined,
     observacoes: raw.observacoes ? String(raw.observacoes) : undefined,
+    linked_unit_ids: Array.isArray(raw.linked_unit_ids)
+      ? raw.linked_unit_ids.map((x) => String(x)).filter(Boolean).slice(0, 50)
+      : [],
     created_at: firestoreTimestampToIso(raw.created_at) || new Date().toISOString(),
     created_by_uid: String(raw.created_by_uid || ''),
     created_by_nome: String(raw.created_by_nome || ''),
@@ -347,6 +359,8 @@ function hydrateContract(id: string, institutionId: string, raw: Record<string, 
     institution_id: String(raw.institution_id || institutionId),
     municipality_id: String(raw.municipality_id || ''),
     municipality_nome: String(raw.municipality_nome || ''),
+    unit_id: raw.unit_id ? String(raw.unit_id) : null,
+    unit_nome: raw.unit_nome ? String(raw.unit_nome) : null,
     numero_contrato: String(raw.numero_contrato || ''),
     objeto: String(raw.objeto || ''),
     data_inicio: String(raw.data_inicio || getTodaySaoPauloIso()),
@@ -371,8 +385,15 @@ function hydrateOfficialLetter(id: string, institutionId: string, raw: Record<st
     institution_id: String(raw.institution_id || institutionId),
     municipality_id: String(raw.municipality_id || ''),
     municipality_nome: String(raw.municipality_nome || ''),
+    unit_id: raw.unit_id ? String(raw.unit_id) : null,
+    unit_nome: raw.unit_nome ? String(raw.unit_nome) : null,
     contract_id: raw.contract_id ? String(raw.contract_id) : null,
     contract_numero: raw.contract_numero ? String(raw.contract_numero) : null,
+    tipo_documento: (OFFICIAL_LETTER_DOC_TYPES.includes(raw.tipo_documento as OfficialLetterDocType)
+      ? raw.tipo_documento
+      : 'Ofício') as OfficialLetterDocType,
+    valor_estimado: typeof raw.valor_estimado === 'number' ? raw.valor_estimado : null,
+    data_validade: raw.data_validade ? String(raw.data_validade) : null,
     numero_ano: String(raw.numero_ano || ''),
     data_emissao: String(raw.data_emissao || getTodaySaoPauloIso()),
     assunto: String(raw.assunto || ''),
@@ -1047,6 +1068,35 @@ export async function deleteMunicipality(
 
 // --- Contracts ---
 
+export async function updatePartnerLinkedUnits(
+  actor: PortalUser,
+  partner: Institution,
+  nextUnitIds: string[],
+  actionSummary: string
+): Promise<Institution> {
+  const cleanIds = Array.from(
+    new Set(nextUnitIds.map((u) => u.trim()).filter((u) => u.length > 0 && u.length <= 128))
+  ).slice(0, 50);
+  const instRef = doc(db, 'institutions', partner.id);
+  await updateDoc(instRef, {
+    linked_unit_ids: cleanIds,
+    updated_at: serverTimestamp(),
+    updated_by_uid: actor.uid,
+  });
+  await recordAuditEvent({
+    actor,
+    institution_id: partner.id,
+    event_type: 'RECORD_UPDATED',
+    target_project_or_unit: partner.nome_fantasia,
+    target_entity: 'partner',
+    target_id: partner.id,
+    action_summary: actionSummary,
+    route: `/clientes-parceiros/${partner.id}/municipios`,
+  });
+  const snap = await getDoc(instRef);
+  return hydrateInstitution(partner.id, snap.data() as Record<string, unknown>);
+}
+
 export async function saveInstitutionContract(
   actor: PortalUser,
   institution: Institution,
@@ -1054,6 +1104,8 @@ export async function saveInstitutionContract(
     id?: string;
     municipality_id: string;
     municipality_nome: string;
+    unit_id?: string | null;
+    unit_nome?: string | null;
     numero_contrato: string;
     objeto: string;
     data_inicio: string;
@@ -1079,12 +1131,15 @@ export async function saveInstitutionContract(
       docId: ctrId,
       file: input.file,
       actorUid: actor.uid,
+      skipCleanup: isNew,
     });
   }
 
   const payload: Record<string, unknown> = {
     municipality_id: clamp(input.municipality_id, 128),
     municipality_nome: clamp(input.municipality_nome, 160),
+    unit_id: input.unit_id ? clamp(input.unit_id, 128) : null,
+    unit_nome: input.unit_nome ? clamp(input.unit_nome, 200) : null,
     numero_contrato: clamp(input.numero_contrato, 120),
     objeto: clamp(input.objeto, 600),
     data_inicio: clampDate(input.data_inicio),
@@ -1163,8 +1218,13 @@ export async function saveOfficialLetter(
     id?: string;
     municipality_id: string;
     municipality_nome: string;
+    unit_id?: string | null;
+    unit_nome?: string | null;
     contract_id?: string | null;
     contract_numero?: string | null;
+    tipo_documento?: OfficialLetterDocType;
+    valor_estimado?: number | null;
+    data_validade?: string | null;
     numero_ano: string;
     data_emissao: string;
     assunto: string;
@@ -1190,6 +1250,7 @@ export async function saveOfficialLetter(
       actorUid: actor.uid,
       partSubcollection: 'arquivo_partes',
       filePrefix: 'oficio',
+      skipCleanup: isNew,
     });
   }
 
@@ -1204,14 +1265,32 @@ export async function saveOfficialLetter(
       actorUid: actor.uid,
       partSubcollection: 'proof_partes',
       filePrefix: 'comprovante',
+      skipCleanup: isNew,
     });
   }
+
+  const docType: OfficialLetterDocType =
+    input.tipo_documento && OFFICIAL_LETTER_DOC_TYPES.includes(input.tipo_documento)
+      ? input.tipo_documento
+      : 'Ofício';
+  const validadeClean =
+    input.data_validade && /^\d{4}-\d{2}-\d{2}$/.test(input.data_validade.trim())
+      ? input.data_validade.trim()
+      : null;
 
   const payload: Record<string, unknown> = {
     municipality_id: clamp(input.municipality_id, 128),
     municipality_nome: clamp(input.municipality_nome, 160),
+    unit_id: input.unit_id ? clamp(input.unit_id, 128) : null,
+    unit_nome: input.unit_nome ? clamp(input.unit_nome, 200) : null,
     contract_id: input.contract_id ? clamp(input.contract_id, 128) : null,
     contract_numero: input.contract_numero ? clamp(input.contract_numero, 120) : null,
+    tipo_documento: docType,
+    valor_estimado:
+      typeof input.valor_estimado === 'number' && !Number.isNaN(input.valor_estimado) && input.valor_estimado >= 0
+        ? input.valor_estimado
+        : null,
+    data_validade: validadeClean,
     numero_ano: clamp(input.numero_ano, 80),
     data_emissao: clampDate(input.data_emissao),
     assunto: clamp(input.assunto, 300),
@@ -1248,7 +1327,7 @@ export async function saveOfficialLetter(
     target_project_or_unit: `${institution.nome_fantasia} · ${input.municipality_nome}`.slice(0, 160),
     target_entity: 'official_letter',
     target_id: letterId,
-    action_summary: `${isNew ? 'Ofício cadastrado' : 'Ofício atualizado'}: ${input.numero_ano} — ${input.assunto} (${input.status}).`,
+    action_summary: `${isNew ? `${docType} cadastrado` : `${docType} atualizado`}: ${input.numero_ano} — ${input.assunto} (${input.status}).`,
     route: `/instituicoes/${institution.id}/oficios`,
   });
 

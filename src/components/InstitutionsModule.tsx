@@ -482,30 +482,35 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                         <dd className="truncate text-slate-800">{inst.responsavel_legal}</dd>
                       </div>
                     )}
-                    {!isPartner && units && (
+                    {units && (
                       <div className="border-t border-slate-100 pt-2">
-                        <dt className="text-slate-500 mb-1">Unidades geridas</dt>
+                        <dt className="text-slate-500 mb-1">
+                          {isPartner ? 'Unidades atendidas / vinculadas' : 'Unidades geridas'}
+                        </dt>
                         <dd className="text-slate-800">
                           {(() => {
-                            const matched = units.filter((u) => getUnitInstitutionMatch(u, inst) !== null);
+                            const matched = isPartner
+                              ? units
+                                  .filter((u) => (inst.linked_unit_ids || []).includes(u.id))
+                                  .map((u) => ({ unit: u, kind: 'linked' as const }))
+                              : units
+                                  .map((u) => ({ unit: u, kind: getUnitInstitutionMatch(u, inst) }))
+                                  .filter((x): x is { unit: DashboardUnitDatabase; kind: 'linked' | 'suggested' } => x.kind !== null);
                             if (matched.length === 0) {
                               return <span className="text-slate-400">Nenhuma unidade vinculada</span>;
                             }
                             return (
                               <ul className="space-y-1">
-                                {matched.map((u) => {
-                                  const kind = getUnitInstitutionMatch(u, inst);
-                                  return (
-                                    <li key={u.id} className="flex items-center justify-between gap-2">
-                                      <span className="truncate font-semibold text-[#00609e]">
-                                        {u.unidade.nome}
-                                      </span>
-                                      <span className="shrink-0 text-[10px] text-slate-400">
-                                        {kind === 'linked' ? 'Vinculada' : 'Mesmo nome'}
-                                      </span>
-                                    </li>
-                                  );
-                                })}
+                                {matched.map(({ unit: u, kind }) => (
+                                  <li key={u.id} className="flex items-center justify-between gap-2">
+                                    <span className={`truncate font-semibold ${isPartner ? 'text-[#0F4C5C]' : 'text-[#00609e]'}`}>
+                                      {u.unidade.nome}
+                                    </span>
+                                    <span className="shrink-0 text-[10px] text-slate-400">
+                                      {kind === 'linked' ? 'Vinculada' : 'Mesmo nome'}
+                                    </span>
+                                  </li>
+                                ))}
                               </ul>
                             );
                           })()}

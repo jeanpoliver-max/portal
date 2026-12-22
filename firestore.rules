@@ -402,6 +402,7 @@ service cloud.firestore {
         && (!('email_contato' in data) || (data.email_contato is string && data.email_contato.size() <= 120))
         && (!('telefone_contato' in data) || (data.telefone_contato is string && data.telefone_contato.size() <= 40))
         && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 1500))
+        && (!('linked_unit_ids' in data) || (data.linked_unit_ids is list && data.linked_unit_ids.size() <= 50))
         && data.created_at is timestamp
         && isValidId(data.created_by_uid)
         && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
@@ -484,6 +485,8 @@ service cloud.firestore {
         && data.institution_id == instId
         && isValidId(data.municipality_id)
         && data.municipality_nome is string && data.municipality_nome.size() >= 1 && data.municipality_nome.size() <= 160
+        && (!('unit_id' in data) || data.unit_id == null || isValidId(data.unit_id))
+        && (!('unit_nome' in data) || data.unit_nome == null || (data.unit_nome is string && data.unit_nome.size() <= 200))
         && data.numero_contrato is string && data.numero_contrato.size() >= 1 && data.numero_contrato.size() <= 120
         && data.objeto is string && data.objeto.size() >= 1 && data.objeto.size() <= 600
         && isValidDateStr(data.data_inicio)
@@ -505,8 +508,13 @@ service cloud.firestore {
         && data.institution_id == instId
         && isValidId(data.municipality_id)
         && data.municipality_nome is string && data.municipality_nome.size() >= 1 && data.municipality_nome.size() <= 160
+        && (!('unit_id' in data) || data.unit_id == null || isValidId(data.unit_id))
+        && (!('unit_nome' in data) || data.unit_nome == null || (data.unit_nome is string && data.unit_nome.size() <= 200))
         && (!('contract_id' in data) || data.contract_id == null || isValidId(data.contract_id))
         && (!('contract_numero' in data) || data.contract_numero == null || (data.contract_numero is string && data.contract_numero.size() <= 120))
+        && (!('tipo_documento' in data) || (data.tipo_documento is string && data.tipo_documento in ['Ofício', 'Orçamento', 'Proposta', 'Contrato', 'Outro']))
+        && (!('valor_estimado' in data) || data.valor_estimado == null || isNonNegNumber(data.valor_estimado))
+        && isValidOptDateStr(data, 'data_validade')
         && data.numero_ano is string && data.numero_ano.size() >= 1 && data.numero_ano.size() <= 80
         && isValidDateStr(data.data_emissao)
         && data.assunto is string && data.assunto.size() >= 1 && data.assunto.size() <= 300
@@ -1407,7 +1415,7 @@ service cloud.firestore {
         && incoming().keys().hasOnly([
           'id', 'entity_type', 'segmento', 'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
           'status', 'cnd_alerta_dias_padrao', 'responsavel_legal', 'email_contato', 'telefone_contato',
-          'observacoes', 'created_at', 'created_by_uid', 'created_by_nome', 'updated_at', 'updated_by_uid'
+          'observacoes', 'linked_unit_ids', 'created_at', 'created_by_uid', 'created_by_nome', 'updated_at', 'updated_by_uid'
         ])
         && isValidInstitution(incoming(), institutionId)
         && incoming().created_by_uid == request.auth.uid
@@ -1415,11 +1423,11 @@ service cloud.firestore {
         && incoming().updated_at == request.time;
       allow update: if isValidId(institutionId)
         && isValidInstitution(incoming(), institutionId)
-        && (hasInstitutionPerm(institutionId, 'can_manage_institutions') || hasInstitutionPerm(institutionId, 'can_manage_cnds'))
+        && (hasInstitutionPerm(institutionId, 'can_manage_institutions') || hasInstitutionPerm(institutionId, 'can_manage_cnds') || hasInstitutionPerm(institutionId, 'can_manage_municipalities'))
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'entity_type', 'segmento', 'nome_fantasia', 'razao_social', 'cnpj', 'municipio_sede', 'uf',
           'status', 'cnd_alerta_dias_padrao', 'responsavel_legal', 'email_contato', 'telefone_contato',
-          'observacoes', 'updated_at', 'updated_by_uid'
+          'observacoes', 'linked_unit_ids', 'updated_at', 'updated_by_uid'
         ])
         && incoming().id == existing().id
         && incoming().created_at == existing().created_at
@@ -1587,7 +1595,7 @@ service cloud.firestore {
             'status_manual', 'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
           ])
           && incoming().keys().hasOnly([
-            'id', 'institution_id', 'municipality_id', 'municipality_nome',
+            'id', 'institution_id', 'municipality_id', 'municipality_nome', 'unit_id', 'unit_nome',
             'numero_contrato', 'objeto', 'data_inicio', 'data_fim', 'dias_para_alerta',
             'valor_global', 'valor_mensal', 'status_manual', 'observacoes',
             'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
@@ -1601,7 +1609,7 @@ service cloud.firestore {
           && isValidInstitutionContract(incoming(), contractId, institutionId)
           && hasInstitutionPerm(institutionId, 'can_manage_contracts')
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'municipality_id', 'municipality_nome', 'numero_contrato', 'objeto',
+            'municipality_id', 'municipality_nome', 'unit_id', 'unit_nome', 'numero_contrato', 'objeto',
             'data_inicio', 'data_fim', 'dias_para_alerta', 'valor_global', 'valor_mensal',
             'status_manual', 'observacoes',
             'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
@@ -1637,8 +1645,9 @@ service cloud.firestore {
             'uploaded_by_uid', 'uploaded_by_nome', 'created_at', 'updated_at'
           ])
           && incoming().keys().hasOnly([
-            'id', 'institution_id', 'municipality_id', 'municipality_nome',
-            'contract_id', 'contract_numero', 'numero_ano', 'data_emissao', 'assunto',
+            'id', 'institution_id', 'municipality_id', 'municipality_nome', 'unit_id', 'unit_nome',
+            'contract_id', 'contract_numero', 'tipo_documento', 'valor_estimado', 'data_validade',
+            'numero_ano', 'data_emissao', 'assunto',
             'destinatario', 'status', 'observacoes',
             'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
             'proof_file_name', 'proof_file_type', 'proof_file_size', 'proof_storage_path', 'proof_storage_mode', 'proof_file_parts',
@@ -1652,7 +1661,8 @@ service cloud.firestore {
           && isValidOfficialLetter(incoming(), letterId, institutionId)
           && hasInstitutionPerm(institutionId, 'can_manage_letters')
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'municipality_id', 'municipality_nome', 'contract_id', 'contract_numero',
+            'municipality_id', 'municipality_nome', 'unit_id', 'unit_nome', 'contract_id', 'contract_numero',
+            'tipo_documento', 'valor_estimado', 'data_validade',
             'numero_ano', 'data_emissao', 'assunto', 'destinatario', 'status', 'observacoes',
             'file_name', 'file_type', 'file_size', 'storage_path', 'storage_mode', 'file_parts',
             'proof_file_name', 'proof_file_type', 'proof_file_size', 'proof_storage_path', 'proof_storage_mode', 'proof_file_parts',

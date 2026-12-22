@@ -345,6 +345,7 @@ export interface Institution {
   email_contato?: string;
   telefone_contato?: string;
   observacoes?: string;
+  linked_unit_ids?: string[];
   created_at: string;
   created_by_uid: string;
   created_by_nome: string;
@@ -430,6 +431,8 @@ export interface InstitutionContract extends InstitutionFileAttachment {
   institution_id: string;
   municipality_id: string;
   municipality_nome: string;
+  unit_id?: string | null;
+  unit_nome?: string | null;
   numero_contrato: string;
   objeto: string;
   data_inicio: string; // YYYY-MM-DD
@@ -445,6 +448,13 @@ export interface InstitutionContract extends InstitutionFileAttachment {
   updated_at: string;
 }
 
+export type OfficialLetterDocType =
+  | 'Ofício'
+  | 'Orçamento'
+  | 'Proposta'
+  | 'Contrato'
+  | 'Outro';
+
 export type OfficialLetterStatus =
   | 'Enviado'
   | 'Protocolado'
@@ -456,8 +466,13 @@ export interface OfficialLetter extends InstitutionFileAttachment {
   institution_id: string;
   municipality_id: string;
   municipality_nome: string;
+  unit_id?: string | null;
+  unit_nome?: string | null;
   contract_id?: string | null;
   contract_numero?: string | null;
+  tipo_documento?: OfficialLetterDocType;
+  valor_estimado?: number | null;
+  data_validade?: string | null; // YYYY-MM-DD
   numero_ano: string;
   data_emissao: string; // YYYY-MM-DD
   assunto: string;
