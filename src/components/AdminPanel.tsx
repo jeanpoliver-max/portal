@@ -98,6 +98,8 @@ interface AdminPanelProps {
   db: DashboardUnitDatabase;
   units: DashboardUnitDatabase[];
   initialTab?: AdminSectionId;
+  initialEditUnitId?: string | null;
+  onClearInitialEditUnitId?: () => void;
   onSelectAdminUnit: (unitId: string) => void;
   onCreateUnit: (newUnit: DashboardUnitDatabase) => Promise<void>;
   onDeleteUnit: (unitId: string) => Promise<void>;
@@ -192,6 +194,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   db,
   units,
   initialTab,
+  initialEditUnitId,
+  onClearInitialEditUnitId,
   onSelectAdminUnit,
   onCreateUnit,
   onDeleteUnit,
@@ -247,6 +251,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [unitGestora, setUnitGestora] = useState('Hemera Gestão');
   const [unitInstitutionId, setUnitInstitutionId] = useState('');
   const [registeredInstitutions, setRegisteredInstitutions] = useState<Institution[]>([]);
+  const [registeredPartners, setRegisteredPartners] = useState<Institution[]>([]);
   const [unitMunicipio, setUnitMunicipio] = useState('');
   const [unitCompetencia, setUnitCompetencia] = useState('Dezembro / 2026');
   const [unitMetaOuvidoria, setUnitMetaOuvidoria] = useState('80');
@@ -262,21 +267,56 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [confirmDeleteUnitId, setConfirmDeleteUnitId] = useState<string | null>(null);
 
   React.useEffect(() => {
-    if (activeTab !== 'unidades') return;
+    if (activeTab !== 'unidades' && activeTab !== 'contratos') return;
     let cancelled = false;
     listAuthorizedInstitutions(portalUser)
       .then((list) => {
         if (!cancelled) {
           setRegisteredInstitutions(list.filter((i) => i.entity_type !== 'parceiro'));
+          setRegisteredPartners(list.filter((i) => i.entity_type === 'parceiro'));
         }
       })
       .catch(() => {
-        if (!cancelled) setRegisteredInstitutions([]);
+        if (!cancelled) {
+          setRegisteredInstitutions([]);
+          setRegisteredPartners([]);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [activeTab, portalUser]);
+
+  React.useEffect(() => {
+    if (!initialEditUnitId) return;
+    const target = units.find((u) => u.id === initialEditUnitId);
+    if (!target) return;
+    setUnitEditId(target.id);
+    setUnitNome(target.unidade.nome);
+    setUnitGestora(target.unidade.gestora);
+    setUnitInstitutionId(target.unidade.institution_id || '');
+    setUnitMunicipio(target.unidade.municipio);
+    setUnitCompetencia(target.unidade.competencia_destaque);
+    setUnitMetaOuvidoria(String(target.meta_ouvidoria_pct));
+    setUnitVigenciaModelo(target.unidade.vigencia_modelo || '');
+    setUnitVigenciaInicio(target.unidade.vigencia_inicio || '');
+    setUnitVigenciaFim(target.unidade.vigencia_fim || '');
+    setUnitVigenciaMesesCiclo(
+      target.unidade.vigencia_meses_ciclo != null
+        ? String(target.unidade.vigencia_meses_ciclo)
+        : ''
+    );
+    setUnitVigenciaReajusteAnual(Boolean(target.unidade.vigencia_reajuste_anual));
+    setUnitVigenciaProximoReajuste(target.unidade.vigencia_proximo_reajuste || '');
+    setUnitVigenciaAlertaDias(
+      target.unidade.vigencia_alerta_dias != null
+        ? String(target.unidade.vigencia_alerta_dias)
+        : '60'
+    );
+    setUnitVigenciaStatus(target.unidade.vigencia_status || 'ativo');
+    setUnitVigenciaObs(target.unidade.vigencia_observacao || '');
+    onClearInitialEditUnitId?.();
+  }, [initialEditUnitId, onClearInitialEditUnitId, units]);
 
   // --- Form 1: Indicadores de Meta (apenas variáveis primárias) ---
   const [indEditId, setIndEditId] = useState<string | null>(null);
@@ -355,6 +395,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [conSituacao, setConSituacao] = useState<ContratoSituacao>('ativo');
   const [conObjeto, setConObjeto] = useState('');
   const [conObs, setConObs] = useState('');
+  const [conPartnerId, setConPartnerId] = useState('');
+  const [conPartnerNome, setConPartnerNome] = useState('');
   const [conMotherId, setConMotherId] = useState('');
   const [conOrdemRenovacao, setConOrdemRenovacao] = useState<number>(1);
   const [conPreparedFile, setConPreparedFile] = useState<PreparedContractFile | null>(null);
@@ -1002,6 +1044,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setConSituacao('ativo');
     setConObjeto('');
     setConObs('');
+    setConPartnerId('');
+    setConPartnerNome('');
     setConMotherId('');
     setConOrdemRenovacao(1);
     setConPreparedFile(null);
@@ -1051,6 +1095,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setConSituacao('ativo');
     setConObjeto(target.objeto || '');
     setConObs(target.observacao || '');
+    setConPartnerId(target.partner_id || '');
+    setConPartnerNome(target.partner_nome || '');
     setConMotherId(rootMotherId);
     setConOrdemRenovacao(nextOrder);
     setConPreparedFile(null);
@@ -1230,6 +1276,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       ordem_renovacao: conMotherId ? Math.max(2, conOrdemRenovacao) : 1,
       ...fileMeta,
       observacao: conObs.trim() || undefined,
+      partner_id: conPartnerId || undefined,
+      partner_nome: conPartnerId ? conPartnerNome.trim() || undefined : undefined,
     };
 
     const nextList = conEditId
@@ -4181,6 +4229,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
                 />
               </div>
+              <div className="lg:col-span-4">
+                <label className="block text-xs font-medium text-slate-700">
+                  Cliente / Parceiro cadastrado vinculado (opcional)
+                </label>
+                <select
+                  value={conPartnerId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setConPartnerId(nextId);
+                    if (!nextId) {
+                      setConPartnerNome('');
+                      return;
+                    }
+                    const found = registeredPartners.find((p) => p.id === nextId);
+                    if (found) {
+                      setConPartnerNome(found.nome_fantasia);
+                      if (!conNomeFantasia.trim()) {
+                        setConNomeFantasia(found.nome_fantasia);
+                      }
+                      if (!conCnpj.trim() && !conCnpjNaoInformado && found.cnpj) {
+                        setConCnpj(found.cnpj);
+                      }
+                    }
+                  }}
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                >
+                  <option value="">Sem vínculo direto com parceiro cadastrado</option>
+                  {registeredPartners.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nome_fantasia}
+                      {p.cnpj ? ` · ${p.cnpj}` : ''}
+                    </option>
+                  ))}
+                  {conPartnerId &&
+                    !registeredPartners.some((p) => p.id === conPartnerId) && (
+                      <option value={conPartnerId}>
+                        {conPartnerNome || conPartnerId} (vinculado)
+                      </option>
+                    )}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Referência opcional para conectar este contrato da unidade ao cadastro de Clientes e Parceiros sem misturar as bases contratuais.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -4538,6 +4630,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </p>
                             )}
                             {item.nome_fantasia}
+                            {item.partner_nome && (
+                              <p className="mt-0.5 text-[11px] font-medium text-[#0F4C5C]">
+                                Parceiro vinculado: {item.partner_nome}
+                              </p>
+                            )}
                             {item.arquivo_nome && (
                               <p className="mt-0.5 text-[11px] font-normal text-slate-500">
                                 {item.arquivo_nome} ({formatFileSizeBR(item.arquivo_tamanho)})
@@ -4601,6 +4698,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   setConSituacao(item.situacao_contratual || 'ativo');
                                   setConObjeto(item.objeto || '');
                                   setConObs(item.observacao || '');
+                                  setConPartnerId(item.partner_id || '');
+                                  setConPartnerNome(item.partner_nome || '');
                                   setConMotherId(item.contrato_mae_id || '');
                                   setConOrdemRenovacao(item.ordem_renovacao || 1);
                                   setConPreparedFile(null);

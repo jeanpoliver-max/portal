@@ -241,6 +241,12 @@ function sanitizeContrato(c: ContratoUnidade, forUpdate = false) {
   }
 
   setOptStr('observacao', c.observacao, 1000);
+  if (c.partner_id && c.partner_id.trim()) {
+    base.partner_id = sanitizeId(c.partner_id.trim());
+  } else if (forUpdate) {
+    base.partner_id = deleteField();
+  }
+  setOptStr('partner_nome', c.partner_nome, 200);
 
   return base;
 }

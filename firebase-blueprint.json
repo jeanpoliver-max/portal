@@ -520,6 +520,8 @@
         "arquivo_tamanho": { "type": "number" },
         "arquivo_partes": { "type": "integer" },
         "observacao": { "type": "string", "maxLength": 1000 },
+        "partner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partner_nome": { "type": "string", "maxLength": 200 },
         "publico": { "type": "boolean" },
         "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },

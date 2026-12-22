@@ -29,6 +29,7 @@ import { LgpdPage } from './components/LgpdPage';
 import { LoginScreen } from './components/LoginScreen';
 import { MasterAccessPanel } from './components/MasterAccessPanel';
 import { PUBLIC_TOPICS, PublicDashboard } from './components/PublicDashboard';
+import { RadarPrazosView } from './components/RadarPrazosView';
 import { UnitSelectorView } from './components/UnitSelectorView';
 import { auth, signOutAdmin } from './firebase';
 import {
@@ -41,6 +42,7 @@ import {
   publishAllUnitsToCloud,
   syncUnitDiffToCloud,
 } from './services/firestoreSync';
+import { listAuthorizedInstitutions } from './services/institutions';
 import {
   ROLE_LABELS,
   acceptLgpdTerms,
@@ -136,6 +138,9 @@ export default function App() {
   const [adminUnitId, setAdminUnitId] = useState<string>(DEFAULT_UNIT_ID);
   const [adminInitialTab, setAdminInitialTab] =
     useState<AdminSectionId>('indicadores_meta');
+  const [pendingAdminEditUnitId, setPendingAdminEditUnitId] = useState<string | null>(null);
+  const [pendingInstitutionId, setPendingInstitutionId] = useState<string | null>(null);
+  const [authorizedInstitutions, setAuthorizedInstitutions] = useState<Institution[]>([]);
 
   const [cloudInitialized, setCloudInitialized] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
@@ -147,7 +152,7 @@ export default function App() {
   const [pendingEmailVerifyUser, setPendingEmailVerifyUser] = useState<User | null>(null);
   const [showLgpdRoute, setShowLgpdRoute] = useState<boolean>(() => isLgpdUrl());
 
-  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access' | 'institutions' | 'partners'>('portal');
+  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access' | 'institutions' | 'partners' | 'radar'>('portal');
   const [masterInitialSubTab, setMasterInitialSubTab] = useState<'usuarios' | 'auditoria'>(
     'usuarios'
   );
@@ -413,6 +418,8 @@ export default function App() {
       ? '/instituicoes'
       : activeView === 'partners'
       ? '/clientes-parceiros'
+      : activeView === 'radar'
+      ? '/radar-prazos'
       : activeView === 'master_access'
       ? `/master-access/${masterInitialSubTab}`
       : activeView === 'admin'
@@ -489,6 +496,72 @@ export default function App() {
 
   const canOpenInstitutions = Boolean(
     portalUser && canUserAccessInstitutions(portalUser)
+  );
+
+  useEffect(() => {
+    if (!portalUser || !canOpenInstitutions || !hasAcceptedCurrentLgpd) {
+      setAuthorizedInstitutions([]);
+      return;
+    }
+    let cancelled = false;
+    listAuthorizedInstitutions(portalUser)
+      .then((list) => {
+        if (!cancelled) setAuthorizedInstitutions(list);
+      })
+      .catch(() => {
+        if (!cancelled) setAuthorizedInstitutions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [portalUser, canOpenInstitutions, hasAcceptedCurrentLgpd]);
+
+  const linkedPartnersCountByUnitId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    authorizedInstitutions
+      .filter((inst) => inst.entity_type === 'parceiro')
+      .forEach((partner) => {
+        (partner.linked_unit_ids || []).forEach((uId) => {
+          counts[uId] = (counts[uId] || 0) + 1;
+        });
+      });
+    return counts;
+  }, [authorizedInstitutions]);
+
+  const linkedPartnersForActiveUnit = useMemo(() => {
+    if (!activePublicUnit) return [];
+    return authorizedInstitutions.filter(
+      (inst) =>
+        inst.entity_type === 'parceiro' &&
+        (inst.linked_unit_ids || []).includes(activePublicUnit.id)
+    );
+  }, [authorizedInstitutions, activePublicUnit]);
+
+  const handleEditUnitDirect = useCallback(
+    (unitId: string) => {
+      if (!enforceActiveSessionOrLogout()) return;
+      if (!canUserOpenAdminArea(portalUser, unitId)) {
+        showToast('Seu perfil possui acesso somente leitura nesta unidade.');
+        return;
+      }
+      setSelectedUnitId(unitId);
+      setAdminUnitId(unitId);
+      setPendingAdminEditUnitId(unitId);
+      setAdminInitialTab('unidades');
+      setActiveView('admin');
+      setMobileNavOpen(false);
+    },
+    [enforceActiveSessionOrLogout, portalUser, showToast]
+  );
+
+  const handleOpenInstitutionDirect = useCallback(
+    (inst: Institution) => {
+      if (!enforceActiveSessionOrLogout()) return;
+      setPendingInstitutionId(inst.id);
+      setActiveView(inst.entity_type === 'parceiro' ? 'partners' : 'institutions');
+      setMobileNavOpen(false);
+    },
+    [enforceActiveSessionOrLogout]
   );
 
   const handleAuditAction = useCallback(
@@ -1110,6 +1183,8 @@ export default function App() {
                   ? 'Instituições'
                   : activeView === 'partners'
                   ? 'Clientes e Parceiros'
+                  : activeView === 'radar'
+                  ? 'Radar de Vigências e Prazos'
                   : activeView === 'master_access'
                   ? portalUser.role === 'master_admin'
                     ? 'Cadastro Master de Acesso e Auditoria'
@@ -1134,6 +1209,24 @@ export default function App() {
                 Unidades
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!enforceActiveSessionOrLogout()) return;
+                setActiveView(activeView === 'radar' ? 'portal' : 'radar');
+                setMobileNavOpen(false);
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeView === 'radar'
+                  ? 'border border-[#00609e]/40 bg-[#00609e]/10 text-[#00609e]'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+              title="Visão consolidada de vencimentos e prazos"
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Radar de Prazos</span>
+            </button>
 
             {canOpenInstitutions && (
               <>
@@ -1266,12 +1359,35 @@ export default function App() {
 
         {/* Viewport Content */}
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6 lg:p-8">
-          {activeView === 'institutions' && canOpenInstitutions ? (
+          {activeView === 'radar' ? (
+            <RadarPrazosView
+              portalUser={portalUser}
+              units={store.units}
+              canOpenInstitutions={canOpenInstitutions}
+              onOpenUnit={(unitId, topic) => {
+                setSelectedUnitId(unitId);
+                setAdminUnitId(unitId);
+                updateUrlUnitParam(unitId);
+                if (topic) setActiveTopic(topic);
+                setActiveView('portal');
+              }}
+              onEditUnit={handleEditUnitDirect}
+              onOpenInstitution={handleOpenInstitutionDirect}
+            />
+          ) : activeView === 'institutions' && canOpenInstitutions ? (
             <InstitutionsModule
               key="institutions"
               entityType="instituicao"
               portalUser={portalUser}
               units={store.units}
+              initialInstitutionId={pendingInstitutionId}
+              onClearInitialInstitutionId={() => setPendingInstitutionId(null)}
+              onInstitutionsLoaded={(list) => {
+                setAuthorizedInstitutions((prev) => [
+                  ...prev.filter((i) => i.entity_type === 'parceiro'),
+                  ...list,
+                ]);
+              }}
               onLinkUnitInstitution={handleLinkUnitInstitution}
               onOpenUnit={(unitId) => {
                 setSelectedUnitId(unitId);
@@ -1286,6 +1402,14 @@ export default function App() {
               entityType="parceiro"
               portalUser={portalUser}
               units={store.units}
+              initialInstitutionId={pendingInstitutionId}
+              onClearInitialInstitutionId={() => setPendingInstitutionId(null)}
+              onInstitutionsLoaded={(list) => {
+                setAuthorizedInstitutions((prev) => [
+                  ...prev.filter((i) => i.entity_type !== 'parceiro'),
+                  ...list,
+                ]);
+              }}
               onOpenUnit={(unitId) => {
                 setSelectedUnitId(unitId);
                 updateUrlUnitParam(unitId);
@@ -1311,6 +1435,8 @@ export default function App() {
               db={activeAdminUnit}
               units={adminPermittedUnits.length > 0 ? adminPermittedUnits : [activeAdminUnit]}
               initialTab={adminInitialTab}
+              initialEditUnitId={pendingAdminEditUnitId}
+              onClearInitialEditUnitId={() => setPendingAdminEditUnitId(null)}
               onSelectAdminUnit={(unitId) => setAdminUnitId(unitId)}
               onCreateUnit={handleCreateOrSaveOtherUnit}
               onDeleteUnit={handleDeleteUnit}
@@ -1334,6 +1460,8 @@ export default function App() {
               filters={filters}
               portalUser={portalUser}
               unitPermissions={activePublicPermissions}
+              linkedPartners={linkedPartnersForActiveUnit}
+              onOpenPartner={canOpenInstitutions ? handleOpenInstitutionDirect : undefined}
               onToast={showToast}
               canDownload={activePublicPermissions.can_download}
               onAuditDownload={(entity, targetId, summary) =>
@@ -1392,6 +1520,9 @@ export default function App() {
               cloudInitialized={cloudInitialized}
               isSyncingCloud={isSyncingCloud}
               canCreateUnit={portalUser.role === 'master_admin'}
+              canEditUnit={(unitId) => canUserOpenAdminArea(portalUser, unitId)}
+              onEditUnit={handleEditUnitDirect}
+              linkedPartnersCountByUnitId={linkedPartnersCountByUnitId}
               onSelectUnit={handleSelectPublicUnit}
               onOpenNewUnitAdmin={() => handleOpenAdmin('unidades')}
               onRefreshCloud={() => void refreshUnitsForUser(portalUser, true)}

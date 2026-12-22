@@ -854,6 +854,8 @@ service cloud.firestore {
         && (!('arquivo_tamanho' in data) || isNonNegNumber(data.arquivo_tamanho))
         && (!('arquivo_partes' in data) || (data.arquivo_partes is int && data.arquivo_partes >= 0 && data.arquivo_partes <= 25))
         && (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 1000))
+        && (!('partner_id' in data) || isValidId(data.partner_id))
+        && (!('partner_nome' in data) || (data.partner_nome is string && data.partner_nome.size() <= 200))
         && data.publico is bool
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
@@ -1044,7 +1046,7 @@ service cloud.firestore {
         allow create: if isValidId(unidadeId) && isValidId(contratoId)
           && hasUnitPerm(unidadeId, 'can_manage_contracts')
           && incoming().keys().hasAll(['id', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'ordem_renovacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['id', 'numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'partner_id', 'partner_nome', 'publico', 'createdBy', 'createdAt', 'updatedAt'])
           && isValidContrato(incoming(), contratoId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
@@ -1053,7 +1055,7 @@ service cloud.firestore {
         allow update: if isValidId(unidadeId) && isValidId(contratoId)
           && hasUnitPerm(unidadeId, 'can_manage_contracts')
           && isValidContrato(incoming(), contratoId)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'publico', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['numero_contrato', 'categoria', 'nome_fantasia', 'cnpj', 'valor', 'data_inicio', 'data_fim', 'prazo_indeterminado', 'situacao_contratual', 'objeto', 'contrato_mae_id', 'contrato_mae_rotulo', 'ordem_renovacao', 'arquivo_nome', 'arquivo_tipo', 'arquivo_tamanho', 'arquivo_partes', 'observacao', 'partner_id', 'partner_nome', 'publico', 'updatedAt'])
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time

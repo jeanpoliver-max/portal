@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Briefcase,
   CheckCircle2,
   Clock,
   Download,
@@ -16,6 +17,7 @@ import {
   ContratoUnidade,
   DashboardDatabase,
   FilterState,
+  Institution,
   PortalUser,
   PublicTopicId,
   Sazonalidade,
@@ -141,6 +143,8 @@ interface PublicDashboardProps {
   portalUser?: PortalUser | null;
   unitPermissions?: UnitPermissionFlags;
   onToast?: (msg: string) => void;
+  linkedPartners?: Institution[];
+  onOpenPartner?: (partner: Institution) => void;
 }
 
 function StatusText({ status }: { status: 'acima_da_meta' | 'atencao' | 'critico' }) {
@@ -199,6 +203,8 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   portalUser = null,
   unitPermissions,
   onToast,
+  linkedPartners = [],
+  onOpenPartner,
 }) => {
   const chartSectionRef = useRef<HTMLDivElement | null>(null);
   const topicMeta = PUBLIC_TOPICS.find((t) => t.id === activeTopic) ?? PUBLIC_TOPICS[0];
@@ -1188,9 +1194,21 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   const contractCounts = useMemo(() => {
     const isHist = (c: ContratoUnidade) =>
       viewModel.supersededContractIds.has(c.id) || isClosedHistoricalContract(c);
-    const ativos = viewModel.contratosFiltered.filter((c) => !isHist(c)).length;
+    const activeList = viewModel.contratosFiltered.filter((c) => !isHist(c));
+    const ativos = activeList.length;
     const inativos = viewModel.contratosFiltered.length - ativos;
-    return { ativos, inativos, todos: viewModel.contratosFiltered.length };
+    const activeValorTotal = activeList.reduce(
+      (sum, c) => sum + (Number.isFinite(c.valor) && c.valor > 0 ? c.valor : 0),
+      0
+    );
+    const demandaCount = activeList.filter((c) => !c.valor || c.valor <= 0).length;
+    return {
+      ativos,
+      inativos,
+      todos: viewModel.contratosFiltered.length,
+      activeValorTotal,
+      demandaCount,
+    };
   }, [viewModel.contratosFiltered, viewModel.supersededContractIds]);
 
   const displayedContratos = useMemo(() => {
@@ -1520,6 +1538,19 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                   Vermelho: ≤ 10 dias ou vencido
                 </span>
               </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+                <span className="font-semibold text-slate-900">
+                  Valor total dos contratos ativos:{' '}
+                  <span className="font-mono text-[#0F4C5C]">
+                    {formatCurrencyBR(contractCounts.activeValorTotal)}
+                  </span>
+                </span>
+                {contractCounts.demandaCount > 0 && (
+                  <span className="text-slate-500">
+                    ({contractCounts.demandaCount} por demanda)
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1634,6 +1665,36 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
             );
           })()}
 
+          {linkedPartners.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                  <Briefcase className="h-3.5 w-3.5 text-[#0F4C5C]" />
+                  Clientes e Parceiros vinculados:
+                </span>
+                {linkedPartners.map((partner) =>
+                  onOpenPartner ? (
+                    <button
+                      key={partner.id}
+                      type="button"
+                      onClick={() => onOpenPartner(partner)}
+                      className="rounded border border-[#0F4C5C]/25 bg-white px-2 py-0.5 font-medium text-[#0F4C5C] hover:bg-[#0F4C5C]/5 cursor-pointer"
+                    >
+                      {partner.nome_fantasia}
+                    </button>
+                  ) : (
+                    <span
+                      key={partner.id}
+                      className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700"
+                    >
+                      {partner.nome_fantasia}
+                    </span>
+                  )
+                )}
+              </div>
+            </div>
+          )}
+
           {contractFeedback && (
             <div className="border-b border-red-100 bg-red-50 px-5 py-2.5 text-xs font-medium text-red-700">
               {contractFeedback}
@@ -1697,6 +1758,11 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                             </p>
                           )}
                           <p className="font-semibold text-slate-900">{c.nome_fantasia}</p>
+                          {c.partner_nome && (
+                            <p className="mt-0.5 text-[11px] font-medium text-[#0F4C5C]">
+                              Parceiro vinculado: {c.partner_nome}
+                            </p>
+                          )}
                           {c.objeto && (
                             <p className="mt-0.5 text-xs text-slate-500">{c.objeto}</p>
                           )}

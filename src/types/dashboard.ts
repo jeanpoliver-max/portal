@@ -121,6 +121,8 @@ export interface ContratoUnidade {
   arquivo_tamanho?: number;
   arquivo_partes?: number;
   observacao?: string;
+  partner_id?: string;
+  partner_nome?: string;
 }
 
 export type PublicTopicId =

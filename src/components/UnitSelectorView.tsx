@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Building2,
   CalendarRange,
+  Edit3,
   MapPin,
   Plus,
   RefreshCw,
@@ -23,6 +24,9 @@ interface UnitSelectorViewProps {
   onOpenNewUnitAdmin: () => void;
   onRefreshCloud: () => void;
   canCreateUnit?: boolean;
+  canEditUnit?: (unitId: string) => boolean;
+  onEditUnit?: (unitId: string) => void;
+  linkedPartnersCountByUnitId?: Record<string, number>;
 }
 
 export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
@@ -33,6 +37,9 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
   onOpenNewUnitAdmin,
   onRefreshCloud,
   canCreateUnit = false,
+  canEditUnit,
+  onEditUnit,
+  linkedPartnersCountByUnitId,
 }) => {
   const [search, setSearch] = useState('');
 
@@ -214,16 +221,37 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
                       </p>
                     </div>
                   </div>
+                  {linkedPartnersCountByUnitId && (linkedPartnersCountByUnitId[unit.id] || 0) > 0 && (
+                    <p className="mt-2.5 text-[11px] font-medium text-[#0F4C5C]">
+                      {linkedPartnersCountByUnitId[unit.id]}{' '}
+                      {linkedPartnersCountByUnitId[unit.id] === 1
+                        ? 'cliente/parceiro vinculado'
+                        : 'clientes/parceiros vinculados'}
+                    </p>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onSelectUnit(unit.id)}
-                  className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] cursor-pointer"
-                >
-                  Abrir Painel da Unidade
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+                <div className="mt-5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectUnit(unit.id)}
+                    className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#004b7d] cursor-pointer"
+                  >
+                    Abrir Painel
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  {onEditUnit && (!canEditUnit || canEditUnit(unit.id)) && (
+                    <button
+                      type="button"
+                      onClick={() => onEditUnit(unit.id)}
+                      className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-[#0F4C5C]/40 hover:bg-slate-50 hover:text-[#0F4C5C] cursor-pointer"
+                      title="Editar cadastro e vigência desta unidade"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>Editar / Vigência</span>
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

@@ -41,6 +41,8 @@ interface InstitutionsModuleProps {
   onOpenUnit?: (unitId: string) => void;
   onToast: (msg: string) => void;
   onInstitutionsLoaded?: (list: Institution[]) => void;
+  initialInstitutionId?: string | null;
+  onClearInitialInstitutionId?: () => void;
 }
 
 const EMPTY_FORM: UpsertInstitutionInput = {
@@ -67,6 +69,8 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   onOpenUnit,
   onToast,
   onInstitutionsLoaded,
+  initialInstitutionId,
+  onClearInitialInstitutionId,
 }) => {
   const isPartner = entityType === 'parceiro';
   const EntityIcon = isPartner ? Briefcase : Building2;
@@ -136,6 +140,15 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   useEffect(() => {
     void loadInstitutions();
   }, [loadInstitutions]);
+
+  useEffect(() => {
+    if (!initialInstitutionId || loading) return;
+    const match = institutions.find((i) => i.id === initialInstitutionId);
+    if (match) {
+      setSelectedInstId(match.id);
+      onClearInitialInstitutionId?.();
+    }
+  }, [initialInstitutionId, institutions, loading, onClearInitialInstitutionId]);
 
   const selectedInstitution = useMemo(
     () => institutions.find((i) => i.id === selectedInstId) || null,
