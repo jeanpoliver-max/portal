@@ -93,9 +93,12 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
     ? 'Contrato Social'
     : 'Estatuto Social';
   const EntityIcon = isPartner ? Briefcase : Building2;
-  const accentBg = isPartner ? 'bg-[#0F4C5C]' : 'bg-[#00609e]';
-  const accentHoverBg = isPartner ? 'hover:bg-[#0B3A47]' : 'hover:bg-[#004b7d]';
-  const accentText = isPartner ? 'text-[#0F4C5C]' : 'text-[#00609e]';
+  const accentBg = isPartner ? 'bg-[#0e7490]' : 'bg-[#1d4ed8]';
+  const accentHoverBg = isPartner ? 'hover:bg-[#155e75]' : 'hover:bg-[#1e40af]';
+  const accentText = isPartner ? 'text-[#0e7490]' : 'text-[#1d4ed8]';
+  const headerSurfaceClass = isPartner
+    ? 'border-[#0e7490]/25 border-t-4 border-t-[#0e7490] bg-gradient-to-b from-[#ecfeff]/80 to-white'
+    : 'border-[#1d4ed8]/25 border-t-4 border-t-[#1d4ed8] bg-gradient-to-b from-[#eff5ff]/90 to-white';
 
   const [activeTab, setActiveTab] = useState<DetailTab>('documentos');
   const [loading, setLoading] = useState(true);
@@ -399,26 +402,29 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Institution Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className={`rounded-xl border p-5 shadow-xs ${headerSurfaceClass}`}>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3">
             <button
               type="button"
               onClick={onBack}
-              className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer"
-              title="Voltar para lista de instituições"
+              className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+              title={isPartner ? 'Voltar para Clientes e Parceiros' : 'Voltar para lista de instituições'}
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
+              <p className={`text-[11px] font-semibold uppercase tracking-wider ${accentText}`}>
+                {isPartner ? 'Cliente / Parceiro' : 'Instituição Gestora'}
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
                 <EntityIcon className={`h-4 w-4 ${accentText}`} />
                 <h1 className="font-display text-xl font-bold text-slate-900">
                   {institution.nome_fantasia}
                 </h1>
                 {isPartner && institution.segmento && (
-                  <span className="rounded bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-[#0F4C5C]">
-                    {institution.segmento}
+                  <span className="text-xs font-medium text-[#0e7490]">
+                    · {institution.segmento}
                   </span>
                 )}
                 <span

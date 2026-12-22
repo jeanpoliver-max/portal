@@ -19,11 +19,51 @@
   }
 
   .bg-hemera-portal {
-    background-color: #eef5fb;
+    background-color: #e9f3fb;
     background-image:
-      radial-gradient(circle at 0% 0%, rgba(72, 166, 247, 0.14) 0%, transparent 42%),
-      radial-gradient(circle at 100% 0%, rgba(0, 96, 158, 0.12) 0%, transparent 38%),
-      linear-gradient(180deg, #e8f2fa 0%, #f3f7fc 36%, #f8fafc 100%);
+      radial-gradient(circle at 0% 0%, rgba(0, 96, 158, 0.16) 0%, transparent 44%),
+      radial-gradient(circle at 100% 0%, rgba(72, 166, 247, 0.18) 0%, transparent 40%),
+      linear-gradient(180deg, #e1effa 0%, #f1f7fc 38%, #f8fafc 100%);
+  }
+
+  .bg-hemera-view-radar {
+    background-color: #e0f3fe;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(2, 119, 189, 0.18) 0%, transparent 44%),
+      radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.2) 0%, transparent 40%),
+      linear-gradient(180deg, #d7effd 0%, #edf8ff 38%, #f7fbff 100%);
+  }
+
+  .bg-hemera-view-institutions {
+    background-color: #e2ecff;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(29, 78, 216, 0.16) 0%, transparent 44%),
+      radial-gradient(circle at 100% 0%, rgba(59, 130, 246, 0.18) 0%, transparent 40%),
+      linear-gradient(180deg, #d9e7ff 0%, #eef4ff 38%, #f8faff 100%);
+  }
+
+  .bg-hemera-view-partners {
+    background-color: #d8f3f7;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(14, 116, 144, 0.18) 0%, transparent 44%),
+      radial-gradient(circle at 100% 0%, rgba(6, 182, 212, 0.16) 0%, transparent 40%),
+      linear-gradient(180deg, #cef0f5 0%, #eaf9fb 38%, #f6fdfe 100%);
+  }
+
+  .bg-hemera-view-admin {
+    background-color: #e0e7f6;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(30, 58, 138, 0.17) 0%, transparent 44%),
+      radial-gradient(circle at 100% 0%, rgba(59, 91, 181, 0.16) 0%, transparent 40%),
+      linear-gradient(180deg, #d7e1f4 0%, #edf1fa 38%, #f8f9fc 100%);
+  }
+
+  .bg-hemera-view-master {
+    background-color: #dde5ef;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(10, 37, 64, 0.18) 0%, transparent 44%),
+      radial-gradient(circle at 100% 0%, rgba(30, 64, 102, 0.15) 0%, transparent 40%),
+      linear-gradient(180deg, #d4dfec 0%, #ebeff5 38%, #f7f9fb 100%);
   }
 }
 

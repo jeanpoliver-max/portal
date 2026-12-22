@@ -1203,11 +1203,50 @@ export default function App() {
     );
   };
 
+  const viewCanvasClass =
+    activeView === 'radar'
+      ? 'bg-hemera-view-radar'
+      : activeView === 'institutions'
+      ? 'bg-hemera-view-institutions'
+      : activeView === 'partners'
+      ? 'bg-hemera-view-partners'
+      : activeView === 'admin'
+      ? 'bg-hemera-view-admin'
+      : activeView === 'master_access'
+      ? 'bg-hemera-view-master'
+      : 'bg-hemera-portal';
+
+  const headerAccentBorder =
+    activeView === 'radar'
+      ? 'border-b-2 border-[#0277bd]'
+      : activeView === 'institutions'
+      ? 'border-b-2 border-[#1d4ed8]'
+      : activeView === 'partners'
+      ? 'border-b-2 border-[#0e7490]'
+      : activeView === 'admin'
+      ? 'border-b-2 border-[#1e3a8a]'
+      : activeView === 'master_access'
+      ? 'border-b-2 border-[#0a2540]'
+      : 'border-b-2 border-[#00609e]';
+
+  const activeBreadcrumbAccent =
+    activeView === 'radar'
+      ? 'text-[#0277bd]'
+      : activeView === 'institutions'
+      ? 'text-[#1d4ed8]'
+      : activeView === 'partners'
+      ? 'text-[#0e7490]'
+      : activeView === 'admin'
+      ? 'text-[#1e3a8a]'
+      : activeView === 'master_access'
+      ? 'text-[#0a2540]'
+      : 'text-[#00609e]';
+
   return (
-    <div className="bg-hemera-portal flex min-h-screen text-slate-900">
+    <div className={`${viewCanvasClass} flex min-h-screen text-slate-900 transition-colors duration-200`}>
       {/* Desktop Sidebar */}
       {showUnitDashboardSidebar && (
-        <aside className="hidden w-[264px] shrink-0 border-r border-slate-200 bg-white lg:block">
+        <aside className="hidden w-[264px] shrink-0 border-r border-[#00609e]/20 bg-white lg:block">
           <div className="sticky top-0 h-screen overflow-y-auto">{renderSidebarNav()}</div>
         </aside>
       )}
@@ -1237,8 +1276,8 @@ export default function App() {
 
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar (Clean 3-zone header) */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
+        {/* Top Bar (Clean 3-zone header with Hêmera blue tonal identity per module) */}
+        <header className={`sticky top-0 z-30 flex h-14 items-center justify-between gap-4 ${headerAccentBorder} bg-white/95 backdrop-blur-xs px-4 sm:px-6 lg:px-8`}>
           <div className="flex min-w-0 items-center gap-3">
             {showUnitDashboardSidebar && (
               <button
@@ -1261,7 +1300,7 @@ export default function App() {
               <span aria-hidden="true" className="text-slate-300">
                 /
               </span>
-              <span className="truncate font-medium text-slate-600">
+              <span className={`truncate font-semibold ${activeBreadcrumbAccent}`}>
                 {activeView === 'institutions'
                   ? 'Instituições'
                   : activeView === 'partners'
@@ -1281,17 +1320,20 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {(showUnitDashboardSidebar || activeView !== 'portal') && (
-              <button
-                type="button"
-                onClick={handleBackToUnitSelector}
-                className="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer sm:inline-flex"
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" />
-                Unidades
-              </button>
-            )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleBackToUnitSelector}
+              className={`hidden h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer sm:inline-flex ${
+                activeView === 'portal'
+                  ? 'bg-[#00609e] text-white shadow-xs'
+                  : 'border border-[#00609e]/30 bg-[#e6f2fb] text-[#00609e] hover:bg-[#d5eaf8]'
+              }`}
+              title="Unidades, Projetos e Prospects"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Unidades
+            </button>
 
             <button
               type="button"
@@ -1302,8 +1344,8 @@ export default function App() {
               }}
               className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'radar'
-                  ? 'border border-[#00609e]/40 bg-[#00609e]/10 text-[#00609e]'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-[#0277bd] text-white shadow-xs'
+                  : 'border border-[#0277bd]/30 bg-[#e0f3fe] text-[#0277bd] hover:bg-[#cae9fc]'
               }`}
               title="Visão consolidada de vencimentos e prazos"
             >
@@ -1322,8 +1364,8 @@ export default function App() {
                   }}
                   className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeView === 'institutions'
-                      ? 'border border-[#00609e]/40 bg-[#00609e]/10 text-[#00609e]'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#1d4ed8] text-white shadow-xs'
+                      : 'border border-[#1d4ed8]/30 bg-[#e0ecff] text-[#1d4ed8] hover:bg-[#cfe0fe]'
                   }`}
                 >
                   <Building2 className="h-3.5 w-3.5" />
@@ -1338,8 +1380,8 @@ export default function App() {
                   }}
                   className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeView === 'partners'
-                      ? 'border border-[#0F4C5C]/40 bg-[#0F4C5C]/10 text-[#0F4C5C]'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#0e7490] text-white shadow-xs'
+                      : 'border border-[#0e7490]/35 bg-[#d5f3f7] text-[#0e7490] hover:bg-[#bdeaf0]'
                   }`}
                 >
                   <Briefcase className="h-3.5 w-3.5" />
@@ -1358,14 +1400,14 @@ export default function App() {
                 }
                 className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'admin'
-                    ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                    : 'bg-[#00609e] text-white hover:bg-[#004b7d]'
+                    ? 'bg-[#1e3a8a] text-white shadow-xs'
+                    : 'border border-[#1e3a8a]/30 bg-[#e0e7f6] text-[#1e3a8a] hover:bg-[#cdd8f0]'
                 }`}
               >
                 {activeView === 'admin' ? (
                   <>
                     <LayoutDashboard className="h-3.5 w-3.5" />
-                    Painel de Consulta
+                    Operação (Ativa)
                   </>
                 ) : (
                   <>
@@ -1389,8 +1431,8 @@ export default function App() {
                 }}
                 className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'master_access'
-                    ? 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
-                    : 'bg-slate-900 text-white hover:bg-slate-800'
+                    ? 'bg-[#0a2540] text-white shadow-xs'
+                    : 'border border-[#0a2540]/30 bg-[#dce5ef] text-[#0a2540] hover:bg-[#cbd7e6]'
                 }`}
               >
                 {portalUser.role === 'master_admin' ? (

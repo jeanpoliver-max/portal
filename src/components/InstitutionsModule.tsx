@@ -74,11 +74,19 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
 }) => {
   const isPartner = entityType === 'parceiro';
   const EntityIcon = isPartner ? Briefcase : Building2;
-  const accentBg = isPartner ? 'bg-[#0F4C5C]' : 'bg-[#00609e]';
-  const accentHoverBg = isPartner ? 'hover:bg-[#0B3A47]' : 'hover:bg-[#004b7d]';
-  const accentBorderHover = isPartner ? 'hover:border-[#0F4C5C]/50' : 'hover:border-[#00609e]/50';
-  const accentFocusBorder = isPartner ? 'focus:border-[#0F4C5C]' : 'focus:border-[#00609e]';
-  const accentTextHover = isPartner ? 'hover:text-[#0F4C5C]' : 'hover:text-[#00609e]';
+  const accentBg = isPartner ? 'bg-[#0e7490]' : 'bg-[#1d4ed8]';
+  const accentHoverBg = isPartner ? 'hover:bg-[#155e75]' : 'hover:bg-[#1e40af]';
+  const accentBorderHover = isPartner ? 'hover:border-[#0e7490]/55' : 'hover:border-[#1d4ed8]/55';
+  const accentFocusBorder = isPartner ? 'focus:border-[#0e7490]' : 'focus:border-[#1d4ed8]';
+  const accentText = isPartner ? 'text-[#0e7490]' : 'text-[#1d4ed8]';
+  const accentTextHover = isPartner ? 'hover:text-[#0e7490]' : 'hover:text-[#1d4ed8]';
+  const headerSurfaceClass = isPartner
+    ? 'border-[#0e7490]/25 border-t-4 border-t-[#0e7490] bg-gradient-to-b from-[#ecfeff]/80 to-white'
+    : 'border-[#1d4ed8]/25 border-t-4 border-t-[#1d4ed8] bg-gradient-to-b from-[#eff5ff]/90 to-white';
+  const kpiSurfaceClass = isPartner
+    ? 'border-[#0e7490]/15 bg-[#f2fcfd]'
+    : 'border-[#1d4ed8]/15 bg-[#f4f8ff]';
+  const filterBorderClass = isPartner ? 'border-[#0e7490]/20' : 'border-[#1d4ed8]/20';
   const titlePlural = isPartner ? 'Clientes e Parceiros' : 'Instituições';
   const labelNew = isPartner ? 'Novo Cliente / Parceiro' : 'Nova Instituição';
   const labelEdit = isPartner ? 'Editar Cliente / Parceiro' : 'Editar Instituição';
@@ -331,14 +339,17 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <div className={`rounded-xl border p-5 sm:p-6 shadow-xs ${headerSurfaceClass}`}>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3">
             <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${accentBg} text-white`}>
               <EntityIcon className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+              <p className={`text-[11px] font-semibold uppercase tracking-wider ${accentText}`}>
+                {isPartner ? 'Módulo Clientes e Parceiros' : 'Módulo Instituições Gestoras'}
+              </p>
+              <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight text-slate-900">
                 {titlePlural}
               </h1>
               <p className="mt-1 text-xs text-slate-600">
@@ -373,14 +384,14 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-100 pt-5 sm:grid-cols-3 tabular-nums">
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-5 sm:grid-cols-3 tabular-nums">
+          <div className={`rounded-lg border px-4 py-3 ${kpiSurfaceClass}`}>
             <p className="text-[11px] font-medium text-slate-500">Total Autorizado</p>
             <p className="mt-1 font-display text-2xl font-bold text-slate-900">
               {institutions.length}
             </p>
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+          <div className={`rounded-lg border px-4 py-3 ${kpiSurfaceClass}`}>
             <p className="text-[11px] font-medium text-slate-500">
               {isPartner ? 'Empresas Ativas' : 'Instituições Ativas'}
             </p>
@@ -388,7 +399,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
               {activeCount}
             </p>
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+          <div className={`rounded-lg border px-4 py-3 ${kpiSurfaceClass}`}>
             <p className="text-[11px] font-medium text-slate-500">
               {isPartner ? 'Inativos / Descadastrados' : 'Inativas / Descadastradas'}
             </p>
@@ -400,7 +411,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className={`flex flex-col gap-3 rounded-xl border ${filterBorderClass} bg-white p-4 sm:flex-row sm:items-center sm:justify-between`}>
         <div className="relative flex-1 max-w-md">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -486,7 +497,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                     {isPartner && inst.segmento && (
                       <div className="flex justify-between gap-2">
                         <dt className="text-slate-500">Segmento</dt>
-                        <dd className="font-semibold text-[#0F4C5C]">{inst.segmento}</dd>
+                        <dd className="font-semibold text-[#0e7490]">{inst.segmento}</dd>
                       </div>
                     )}
                     <div className="flex justify-between gap-2">
@@ -532,7 +543,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
                               <ul className="space-y-1">
                                 {matched.map(({ unit: u, kind }) => (
                                   <li key={u.id} className="flex items-center justify-between gap-2">
-                                    <span className={`truncate font-semibold ${isPartner ? 'text-[#0F4C5C]' : 'text-[#00609e]'}`}>
+                                    <span className={`truncate font-semibold ${isPartner ? 'text-[#0e7490]' : 'text-[#1d4ed8]'}`}>
                                       {u.unidade.nome}
                                     </span>
                                     <span className="shrink-0 text-[10px] text-slate-400">

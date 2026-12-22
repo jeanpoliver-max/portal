@@ -322,7 +322,7 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
-              <Building2 className={`mt-0.5 h-4 w-4 shrink-0 ${isPartner ? 'text-teal-700' : 'text-[#00609e]'}`} />
+              <Building2 className={`mt-0.5 h-4 w-4 shrink-0 ${isPartner ? 'text-[#0e7490]' : 'text-[#1d4ed8]'}`} />
               <div>
                 <h3 className="font-display text-sm font-bold text-slate-900">
                   {isPartner
@@ -365,7 +365,7 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
                   disabled={!unitToLink || linkingUnit}
                   onClick={() => void handleLinkSelectedUnit(unitToLink)}
                   className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${
-                    isPartner ? 'bg-teal-700 hover:bg-teal-800' : 'bg-[#00609e] hover:bg-[#004b7d]'
+                    isPartner ? 'bg-[#0e7490] hover:bg-[#155e75]' : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
                   }`}
                 >
                   <Link2 className="h-3.5 w-3.5" />
@@ -489,7 +489,9 @@ export const MunicipalitiesTab: React.FC<MunicipalitiesTabProps> = ({
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white cursor-pointer ${
+              isPartner ? 'bg-[#0e7490] hover:bg-[#155e75]' : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
+            }`}
           >
             <Plus className="h-3.5 w-3.5" />
             Novo Município
@@ -1042,7 +1044,11 @@ export const ContractsTab: React.FC<ContractsTabProps> = ({
             type="button"
             disabled={municipalities.length === 0}
             onClick={openCreate}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer disabled:opacity-50"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
+              institution.entity_type === 'parceiro'
+                ? 'bg-[#0e7490] hover:bg-[#155e75]'
+                : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
+            }`}
           >
             <Plus className="h-3.5 w-3.5" />
             Novo Contrato
@@ -1644,7 +1650,11 @@ export const OfficialLettersTab: React.FC<OfficialLettersTabProps> = ({
             type="button"
             disabled={municipalities.length === 0}
             onClick={openCreate}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer disabled:opacity-50"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
+              institution.entity_type === 'parceiro'
+                ? 'bg-[#0e7490] hover:bg-[#155e75]'
+                : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
+            }`}
           >
             <Plus className="h-3.5 w-3.5" />
             Novo Registro

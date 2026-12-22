@@ -80,7 +80,7 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-[1160px] space-y-6 py-4">
-      <div className="rounded-xl border border-[#00609e]/15 bg-white p-6 shadow-xs sm:p-8">
+      <div className="rounded-xl border border-[#00609e]/25 border-t-4 border-t-[#00609e] bg-gradient-to-b from-[#eef6fc]/90 to-white p-6 shadow-xs sm:p-8">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#00609e]">

@@ -447,26 +447,30 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="rounded-xl border border-[#00609e]/15 bg-white p-6">
+      <div className="rounded-xl border border-[#0277bd]/25 border-t-4 border-t-[#0277bd] bg-gradient-to-b from-[#eef8ff]/90 to-white p-6 shadow-xs">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#00609e]">
-              <CalendarClock className="h-3.5 w-3.5" />
-              Governança de Prazos e Vencimentos
-            </p>
-            <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900">
-              Radar de Vigências e Prazos
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
-              Visão unificada dos vencimentos de projetos, contratos das unidades, contratos de instituições e parceiros, CNDs vigentes e validades de propostas e orçamentos — ordenada por urgência.
-            </p>
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#0277bd] text-white">
+              <CalendarClock className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0277bd]">
+                Governança de Prazos e Vencimentos
+              </p>
+              <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight text-slate-900">
+                Radar de Vigências e Prazos
+              </h1>
+              <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                Visão unificada dos vencimentos de projetos, contratos das unidades, contratos de instituições e parceiros, CNDs vigentes e validades de propostas e orçamentos — ordenada por urgência.
+              </p>
+            </div>
           </div>
           {canOpenInstitutions && (
             <button
               type="button"
               disabled={loadingCompanies}
               onClick={() => void loadCompaniesDeadlines()}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#0277bd]/30 bg-white px-3.5 text-xs font-semibold text-[#0277bd] transition-colors hover:bg-[#e0f3fe]/60 disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingCompanies ? 'animate-spin' : ''}`} />
               {loadingCompanies ? 'Atualizando...' : 'Atualizar prazos'}
@@ -481,7 +485,7 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
             onClick={() => setLevelFilter('todos')}
             className={`rounded-xl border p-4 text-left transition-colors cursor-pointer ${
               levelFilter === 'todos'
-                ? 'border-[#00609e] bg-sky-50/40'
+                ? 'border-[#0277bd] bg-[#e0f3fe]/60'
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
