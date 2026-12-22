@@ -2,13 +2,18 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   Building2,
+  CalendarRange,
   MapPin,
   Plus,
   RefreshCw,
   Search,
 } from 'lucide-react';
 import { DashboardUnitDatabase } from '../types/dashboard';
-import { formatNumberBR } from '../utils/temporal';
+import {
+  evaluateProjetoVigencia,
+  formatDateBR,
+  formatNumberBR,
+} from '../utils/temporal';
 
 interface UnitSelectorViewProps {
   units: DashboardUnitDatabase[];
@@ -127,6 +132,23 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
             const activeAlerts = unit.alertas_encaminhamentos.filter(
               (a) => a.status_deliberacao !== 'resolvido'
             ).length;
+            const vig = evaluateProjetoVigencia(unit.unidade);
+            const vigDot =
+              vig.level === 'verde'
+                ? 'bg-emerald-500'
+                : vig.level === 'amarelo'
+                ? 'bg-amber-500'
+                : vig.level === 'vermelho'
+                ? 'bg-red-500'
+                : 'bg-slate-300';
+            const vigBox =
+              vig.level === 'verde'
+                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                : vig.level === 'amarelo'
+                ? 'border-amber-200 bg-amber-50/80 text-amber-900'
+                : vig.level === 'vermelho'
+                ? 'border-red-200 bg-red-50/80 text-red-900'
+                : 'border-slate-200 bg-slate-50 text-slate-600';
 
             return (
               <div
@@ -153,6 +175,26 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
                     <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     {unit.unidade.municipio}
                   </p>
+
+                  {vig.configured && (
+                    <div className={`mt-4 rounded-lg border px-3 py-2 text-[11px] ${vigBox}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                          <span className={`h-2 w-2 shrink-0 rounded-full ${vigDot}`} />
+                          {vig.label}
+                        </span>
+                        <CalendarRange className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      </div>
+                      <p className="mt-0.5 text-[10px] opacity-85">
+                        {vig.modeloLabel} · {vig.hint}
+                      </p>
+                      {unit.unidade.vigencia_proximo_reajuste && (
+                        <p className="mt-0.5 text-[10px] font-medium opacity-90">
+                          Próx. reajuste/renovação: {formatDateBR(unit.unidade.vigencia_proximo_reajuste)}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 tabular-nums">
                     <div>

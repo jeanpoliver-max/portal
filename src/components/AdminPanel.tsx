@@ -48,18 +48,23 @@ import {
   PrioridadeAlerta,
   ProducaoEspecialidade,
   ProducaoMedica,
+  ProjetoVigenciaModelo,
+  ProjetoVigenciaStatus,
   PublicTopicId,
   Sazonalidade,
   StatusDeliberacao,
   UnitPermissionFlags,
 } from '../types/dashboard';
 import {
+  PROJETO_VIGENCIA_MODELOS,
+  addMonthsIso,
   calculateAchievement,
   calculateAgendaMetrics,
   calculateOuvidoriaMetrics,
   deriveTemporalFields,
   escapeCSVField,
   evaluateContractStatus,
+  evaluateProjetoVigencia,
   formatCNPJInput,
   formatCurrencyBR,
   formatDateBR,
@@ -245,6 +250,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [unitMunicipio, setUnitMunicipio] = useState('');
   const [unitCompetencia, setUnitCompetencia] = useState('Dezembro / 2026');
   const [unitMetaOuvidoria, setUnitMetaOuvidoria] = useState('80');
+  const [unitVigenciaModelo, setUnitVigenciaModelo] = useState<ProjetoVigenciaModelo | ''>('');
+  const [unitVigenciaInicio, setUnitVigenciaInicio] = useState('');
+  const [unitVigenciaFim, setUnitVigenciaFim] = useState('');
+  const [unitVigenciaMesesCiclo, setUnitVigenciaMesesCiclo] = useState('');
+  const [unitVigenciaReajusteAnual, setUnitVigenciaReajusteAnual] = useState(false);
+  const [unitVigenciaProximoReajuste, setUnitVigenciaProximoReajuste] = useState('');
+  const [unitVigenciaAlertaDias, setUnitVigenciaAlertaDias] = useState('60');
+  const [unitVigenciaStatus, setUnitVigenciaStatus] = useState<ProjetoVigenciaStatus>('ativo');
+  const [unitVigenciaObs, setUnitVigenciaObs] = useState('');
   const [confirmDeleteUnitId, setConfirmDeleteUnitId] = useState<string | null>(null);
 
   React.useEffect(() => {
@@ -1413,13 +1427,109 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setUnitMunicipio('');
     setUnitCompetencia('Dezembro / 2026');
     setUnitMetaOuvidoria('80');
+    setUnitVigenciaModelo('');
+    setUnitVigenciaInicio('');
+    setUnitVigenciaFim('');
+    setUnitVigenciaMesesCiclo('');
+    setUnitVigenciaReajusteAnual(false);
+    setUnitVigenciaProximoReajuste('');
+    setUnitVigenciaAlertaDias('60');
+    setUnitVigenciaStatus('ativo');
+    setUnitVigenciaObs('');
   };
+
+  const applyVigenciaPreset = (
+    modelo: ProjetoVigenciaModelo,
+    meses: number,
+    reajusteAnual: boolean
+  ) => {
+    setUnitVigenciaModelo(modelo);
+    setUnitVigenciaMesesCiclo(String(meses));
+    setUnitVigenciaReajusteAnual(reajusteAnual);
+    if (unitVigenciaInicio && /^\d{4}-\d{2}-\d{2}$/.test(unitVigenciaInicio)) {
+      const calcFim = addMonthsIso(unitVigenciaInicio, meses);
+      if (calcFim) setUnitVigenciaFim(calcFim);
+      if (reajusteAnual) {
+        const calcReaj = addMonthsIso(unitVigenciaInicio, 12);
+        if (calcReaj) setUnitVigenciaProximoReajuste(calcReaj);
+      } else {
+        setUnitVigenciaProximoReajuste('');
+      }
+    }
+  };
+
+  const buildUnitVigenciaPayload = (): Partial<DashboardDatabase['unidade']> => {
+    const out: Partial<DashboardDatabase['unidade']> = {};
+    if (unitVigenciaModelo) out.vigencia_modelo = unitVigenciaModelo;
+    if (unitVigenciaInicio && /^\d{4}-\d{2}-\d{2}$/.test(unitVigenciaInicio)) {
+      out.vigencia_inicio = unitVigenciaInicio;
+    }
+    if (unitVigenciaFim && /^\d{4}-\d{2}-\d{2}$/.test(unitVigenciaFim)) {
+      out.vigencia_fim = unitVigenciaFim;
+    }
+    const parsedMeses = Number(unitVigenciaMesesCiclo);
+    if (unitVigenciaMesesCiclo.trim() && Number.isFinite(parsedMeses) && parsedMeses >= 1) {
+      out.vigencia_meses_ciclo = Math.min(240, Math.round(parsedMeses));
+    }
+    if (unitVigenciaReajusteAnual || unitVigenciaModelo === '5_anos_direto_reajuste_anual') {
+      out.vigencia_reajuste_anual = unitVigenciaReajusteAnual;
+    }
+    if (
+      unitVigenciaProximoReajuste &&
+      /^\d{4}-\d{2}-\d{2}$/.test(unitVigenciaProximoReajuste)
+    ) {
+      out.vigencia_proximo_reajuste = unitVigenciaProximoReajuste;
+    }
+    const parsedAlerta = Number(unitVigenciaAlertaDias);
+    if (
+      unitVigenciaAlertaDias.trim() &&
+      Number.isFinite(parsedAlerta) &&
+      parsedAlerta >= 0
+    ) {
+      out.vigencia_alerta_dias = Math.min(365, Math.round(parsedAlerta));
+    }
+    if (unitVigenciaStatus !== 'ativo' || unitVigenciaFim || unitVigenciaModelo) {
+      out.vigencia_status = unitVigenciaStatus;
+    }
+    if (unitVigenciaObs.trim()) {
+      out.vigencia_observacao = unitVigenciaObs.trim().slice(0, 500);
+    }
+    return out;
+  };
+
+  const unitVigenciaPreview = useMemo(
+    () =>
+      evaluateProjetoVigencia({
+        nome: unitNome || 'Unidade',
+        gestora: unitGestora || 'Gestora',
+        municipio: unitMunicipio || 'SC',
+        competencia_destaque: unitCompetencia || 'Atual',
+        ...buildUnitVigenciaPayload(),
+      }),
+    [
+      unitNome,
+      unitGestora,
+      unitMunicipio,
+      unitCompetencia,
+      unitVigenciaModelo,
+      unitVigenciaInicio,
+      unitVigenciaFim,
+      unitVigenciaMesesCiclo,
+      unitVigenciaReajusteAnual,
+      unitVigenciaProximoReajuste,
+      unitVigenciaAlertaDias,
+      unitVigenciaStatus,
+      unitVigenciaObs,
+    ]
+  );
 
   const handleSaveUnitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!unitNome.trim()) return;
     if (!unitEditId && !isMaster) return;
     if (unitEditId && !isMaster && !canGoals) return;
+
+    const vigenciaPayload = buildUnitVigenciaPayload();
 
     if (unitEditId) {
       const targetUnit = units.find((u) => u.id === unitEditId);
@@ -1429,6 +1539,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         gestora: unitGestora.trim() || 'Hemera Gestão',
         municipio: unitMunicipio.trim() || 'SC',
         competencia_destaque: unitCompetencia.trim() || 'Competência Atual',
+        ...vigenciaPayload,
       };
       if (unitInstitutionId.trim()) {
         unidadePayload.institution_id = unitInstitutionId.trim();
@@ -1478,6 +1589,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       municipio: unitMunicipio,
       competencia_destaque: unitCompetencia,
       meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitMetaOuvidoria) || 80)),
+      vigencia: vigenciaPayload,
     });
     await onCreateUnit(created);
     onAuditAction?.(
@@ -1891,6 +2003,208 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
+            {/* Vigência do Projeto / Contrato de Gestão */}
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2">
+                  <CalendarRange className="mt-0.5 h-4 w-4 shrink-0 text-[#0F4C5C]" />
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Vigência do Projeto / Contrato de Gestão
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Baliza todo o contexto da unidade (renovação anual, 5 anos, 6 meses e alerta de contratos que ultrapassem a data do projeto).
+                    </p>
+                  </div>
+                </div>
+                {unitVigenciaPreview.configured && (
+                  <div
+                    className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] font-semibold shrink-0 ${
+                      unitVigenciaPreview.level === 'verde'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : unitVigenciaPreview.level === 'amarelo'
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : unitVigenciaPreview.level === 'vermelho'
+                        ? 'border-red-200 bg-red-50 text-red-800'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        unitVigenciaPreview.level === 'verde'
+                          ? 'bg-emerald-500'
+                          : unitVigenciaPreview.level === 'amarelo'
+                          ? 'bg-amber-500'
+                          : unitVigenciaPreview.level === 'vermelho'
+                          ? 'bg-red-500'
+                          : 'bg-slate-400'
+                      }`}
+                    />
+                    <span>{unitVigenciaPreview.label}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500 mr-1">
+                  Atalhos rápidos:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => applyVigenciaPreset('prazo_determinado', 6, false)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0F4C5C]/40 hover:text-[#0F4C5C] cursor-pointer"
+                >
+                  6 meses
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyVigenciaPreset('prazo_determinado', 12, false)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0F4C5C]/40 hover:text-[#0F4C5C] cursor-pointer"
+                >
+                  12 meses
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyVigenciaPreset('5_anos_renovavel_anual', 60, false)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0F4C5C]/40 hover:text-[#0F4C5C] cursor-pointer"
+                >
+                  5 anos renovável anual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyVigenciaPreset('5_anos_direto_reajuste_anual', 60, true)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0F4C5C]/40 hover:text-[#0F4C5C] cursor-pointer"
+                >
+                  5 anos direto c/ reajuste anual
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Modelo de Vigência
+                  </label>
+                  <select
+                    value={unitVigenciaModelo}
+                    onChange={(e) => {
+                      const val = e.target.value as ProjetoVigenciaModelo | '';
+                      setUnitVigenciaModelo(val);
+                      if (val === '5_anos_direto_reajuste_anual') {
+                        setUnitVigenciaReajusteAnual(true);
+                        if (!unitVigenciaMesesCiclo) setUnitVigenciaMesesCiclo('60');
+                      } else if (val === '5_anos_renovavel_anual') {
+                        if (!unitVigenciaMesesCiclo) setUnitVigenciaMesesCiclo('60');
+                      }
+                    }}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    <option value="">Não definido</option>
+                    {PROJETO_VIGENCIA_MODELOS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Duração / Horizonte (meses)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="240"
+                    placeholder="Ex.: 6, 12, 60"
+                    value={unitVigenciaMesesCiclo}
+                    onChange={(e) => setUnitVigenciaMesesCiclo(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Situação do Projeto
+                  </label>
+                  <select
+                    value={unitVigenciaStatus}
+                    onChange={(e) => setUnitVigenciaStatus(e.target.value as ProjetoVigenciaStatus)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    <option value="ativo">Em vigência (semáforo automático)</option>
+                    <option value="renovado">Renovado (em vigência)</option>
+                    <option value="encerrado">Projeto encerrado</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Início do Projeto
+                  </label>
+                  <input
+                    type="date"
+                    value={unitVigenciaInicio}
+                    onChange={(e) => setUnitVigenciaInicio(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Término da Vigência Atual
+                  </label>
+                  <input
+                    type="date"
+                    value={unitVigenciaFim}
+                    onChange={(e) => setUnitVigenciaFim(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Alerta antes do fim (dias)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="365"
+                    value={unitVigenciaAlertaDias}
+                    onChange={(e) => setUnitVigenciaAlertaDias(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Próximo Reajuste / Renovação
+                  </label>
+                  <input
+                    type="date"
+                    value={unitVigenciaProximoReajuste}
+                    onChange={(e) => setUnitVigenciaProximoReajuste(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-center">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={unitVigenciaReajusteAnual}
+                    onChange={(e) => setUnitVigenciaReajusteAnual(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-[#0F4C5C]"
+                  />
+                  Prevê reajuste anual
+                </label>
+                <div className="sm:col-span-2">
+                  <input
+                    type="text"
+                    maxLength={500}
+                    placeholder="Observação contratual (opcional — ex.: Renovável por aditivo até 60 meses, índice IPCA)"
+                    value={unitVigenciaObs}
+                    onChange={(e) => setUnitVigenciaObs(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
                 {unitEditId && (
                   <button
@@ -1924,6 +2238,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <th className="px-4 py-3">Unidade</th>
                   <th className="px-4 py-3">Gestora</th>
                   <th className="px-4 py-3">Município</th>
+                  <th className="px-4 py-3">Vigência do Projeto</th>
                   <th className="px-4 py-3 text-right">Registros</th>
                   <th className="px-4 py-3 text-right">Ações</th>
                 </tr>
@@ -1936,6 +2251,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     u.producao_medica.length +
                     u.ouvidoria.length;
                   const isSelected = u.id === db.id;
+                  const vig = evaluateProjetoVigencia(u.unidade);
+                  const vigDot =
+                    vig.level === 'verde'
+                      ? 'bg-emerald-500'
+                      : vig.level === 'amarelo'
+                      ? 'bg-amber-500'
+                      : vig.level === 'vermelho'
+                      ? 'bg-red-500'
+                      : 'bg-slate-300';
+                  const vigText =
+                    vig.level === 'verde'
+                      ? 'text-emerald-700'
+                      : vig.level === 'amarelo'
+                      ? 'text-amber-700'
+                      : vig.level === 'vermelho'
+                      ? 'text-red-700'
+                      : 'text-slate-500';
 
                   return (
                     <tr
@@ -1959,6 +2291,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         )}
                       </td>
                       <td className="px-4 py-3 text-slate-600">{u.unidade.municipio}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {vig.configured ? (
+                          <div>
+                            <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${vigText}`}>
+                              <span className={`h-2 w-2 rounded-full ${vigDot}`} />
+                              {vig.label}
+                            </span>
+                            <div className="mt-0.5 text-[10px] text-slate-500">
+                              {vig.modeloLabel}
+                              {u.unidade.vigencia_proximo_reajuste
+                                ? ` · Reaj./Renov.: ${formatDateBR(u.unidade.vigencia_proximo_reajuste)}`
+                                : ''}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Não definida</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-right font-mono">
                         {formatNumberBR(total)}
                       </td>
@@ -1982,9 +2332,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             setUnitMunicipio(u.unidade.municipio);
                             setUnitCompetencia(u.unidade.competencia_destaque);
                             setUnitMetaOuvidoria(String(u.meta_ouvidoria_pct));
+                            setUnitVigenciaModelo(u.unidade.vigencia_modelo || '');
+                            setUnitVigenciaInicio(u.unidade.vigencia_inicio || '');
+                            setUnitVigenciaFim(u.unidade.vigencia_fim || '');
+                            setUnitVigenciaMesesCiclo(
+                              u.unidade.vigencia_meses_ciclo != null
+                                ? String(u.unidade.vigencia_meses_ciclo)
+                                : ''
+                            );
+                            setUnitVigenciaReajusteAnual(Boolean(u.unidade.vigencia_reajuste_anual));
+                            setUnitVigenciaProximoReajuste(u.unidade.vigencia_proximo_reajuste || '');
+                            setUnitVigenciaAlertaDias(
+                              u.unidade.vigencia_alerta_dias != null
+                                ? String(u.unidade.vigencia_alerta_dias)
+                                : '60'
+                            );
+                            setUnitVigenciaStatus(u.unidade.vigencia_status || 'ativo');
+                            setUnitVigenciaObs(u.unidade.vigencia_observacao || '');
                           }}
                           className="mr-2 text-slate-500 hover:text-teal-700 cursor-pointer"
-                          title="Editar dados da unidade"
+                          title="Editar dados e vigência da unidade"
                         >
                           <Edit3 className="inline h-3.5 w-3.5" />
                         </button>

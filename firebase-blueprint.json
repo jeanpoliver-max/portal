@@ -12,7 +12,7 @@
         },
         "unidade": {
           "type": "object",
-          "description": "Dados institucionais da unidade de saúde (inclui nome, gestora, municipio, competencia_destaque e institution_id opcional)"
+          "description": "Dados institucionais da unidade de saúde (nome, gestora, municipio, competencia_destaque, institution_id opcional e campos opcionais de vigência do projeto: vigencia_inicio, vigencia_fim, vigencia_modelo, vigencia_meses_ciclo, vigencia_reajuste_anual, vigencia_proximo_reajuste, vigencia_alerta_dias, vigencia_status e vigencia_observacao)"
         },
         "meta_ouvidoria_pct": {
           "type": "number",

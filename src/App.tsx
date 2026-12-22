@@ -68,7 +68,7 @@ import {
   PortalUser,
   PublicTopicId,
 } from './types/dashboard';
-import { deriveTemporalFields } from './utils/temporal';
+import { deriveTemporalFields, evaluateProjetoVigencia } from './utils/temporal';
 import { generateDashboardPdfReport, PdfReportPayload } from './utils/pdfReport';
 
 const DEFAULT_FILTERS: FilterState = {
@@ -957,6 +957,37 @@ export default function App() {
             <p className="mt-0.5 text-xs text-slate-500">
               {activePublicUnit.unidade.gestora} · {activePublicUnit.unidade.municipio}
             </p>
+            {(() => {
+              const vig = evaluateProjetoVigencia(activePublicUnit.unidade);
+              if (!vig.configured) return null;
+              const dotClass =
+                vig.level === 'verde'
+                  ? 'bg-emerald-500'
+                  : vig.level === 'amarelo'
+                  ? 'bg-amber-500'
+                  : vig.level === 'vermelho'
+                  ? 'bg-red-500'
+                  : 'bg-slate-400';
+              const boxClass =
+                vig.level === 'verde'
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : vig.level === 'amarelo'
+                  ? 'border-amber-200 bg-amber-50/80 text-amber-900'
+                  : vig.level === 'vermelho'
+                  ? 'border-red-200 bg-red-50/80 text-red-900'
+                  : 'border-slate-200 bg-slate-50 text-slate-600';
+              return (
+                <div className={`mt-2.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${boxClass}`}>
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
+                    <span className="truncate">{vig.label}</span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] opacity-85 truncate">
+                    {vig.modeloLabel} · {vig.hint}
+                  </p>
+                </div>
+              );
+            })()}
             <button
               type="button"
               onClick={handleBackToUnitSelector}

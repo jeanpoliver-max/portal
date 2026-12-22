@@ -153,6 +153,14 @@ export interface AnalisesGestao {
   alertas_encaminhamentos: string;
 }
 
+export type ProjetoVigenciaModelo =
+  | 'prazo_determinado'
+  | '5_anos_renovavel_anual'
+  | '5_anos_direto_reajuste_anual'
+  | 'outro';
+
+export type ProjetoVigenciaStatus = 'ativo' | 'renovado' | 'encerrado';
+
 export interface DashboardDatabase {
   id?: string;
   version: number;
@@ -162,6 +170,15 @@ export interface DashboardDatabase {
     institution_id?: string;
     municipio: string;
     competencia_destaque: string;
+    vigencia_inicio?: string; // YYYY-MM-DD
+    vigencia_fim?: string; // YYYY-MM-DD
+    vigencia_modelo?: ProjetoVigenciaModelo;
+    vigencia_meses_ciclo?: number;
+    vigencia_reajuste_anual?: boolean;
+    vigencia_proximo_reajuste?: string; // YYYY-MM-DD
+    vigencia_alerta_dias?: number;
+    vigencia_status?: ProjetoVigenciaStatus;
+    vigencia_observacao?: string;
   };
   meta_ouvidoria_pct: number; // Parâmetro global contratual (80%)
   sazonalidades: Sazonalidade[];

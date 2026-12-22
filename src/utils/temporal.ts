@@ -1,8 +1,10 @@
 import {
   ContratoStatusNivel,
   ContratoUnidade,
+  DashboardDatabase,
   DerivedTemporal,
   FilterState,
+  ProjetoVigenciaModelo,
   Sazonalidade,
   Semestre,
   StatusMeta,
@@ -492,3 +494,203 @@ export function contractMatchesFilters(
   return true;
 }
 
+// --- Vigência do Projeto / Contrato de Gestão da Unidade ---
+
+export const PROJETO_VIGENCIA_MODELOS: {
+  id: ProjetoVigenciaModelo;
+  label: string;
+  shortLabel: string;
+  description: string;
+}[] = [
+  {
+    id: 'prazo_determinado',
+    label: 'Prazo determinado (ex.: 6 meses, 12 meses)',
+    shortLabel: 'Prazo determinado',
+    description: 'Encerra ou depende de renovação/aditivo ao término do período atual.',
+  },
+  {
+    id: '5_anos_renovavel_anual',
+    label: '5 anos, renovável ano a ano',
+    shortLabel: '5 anos (renovável anual)',
+    description: 'Horizonte máximo de 5 anos com prorrogação/avaliação anual.',
+  },
+  {
+    id: '5_anos_direto_reajuste_anual',
+    label: '5 anos direto, com reajuste anual',
+    shortLabel: '5 anos (reajuste anual)',
+    description: 'Vigência contínua de 5 anos prevendo reajuste econômico-financeiro anual.',
+  },
+  {
+    id: 'outro',
+    label: 'Outro / Personalizado',
+    shortLabel: 'Personalizado',
+    description: 'Regime de vigência customizado conforme edital ou termo de colaboração.',
+  },
+];
+
+export function getProjetoVigenciaModeloLabel(
+  modelo?: ProjetoVigenciaModelo,
+  short = true,
+  mesesCiclo?: number
+): string {
+  if (!modelo) return short ? 'Vigência do projeto' : 'Não definido';
+  const found = PROJETO_VIGENCIA_MODELOS.find((m) => m.id === modelo);
+  if (!found) return 'Personalizado';
+  if (modelo === 'prazo_determinado' && typeof mesesCiclo === 'number' && mesesCiclo > 0) {
+    return short ? `Prazo ${mesesCiclo} ${mesesCiclo === 1 ? 'mês' : 'meses'}` : `${found.shortLabel} (${mesesCiclo} ${mesesCiclo === 1 ? 'mês' : 'meses'})`;
+  }
+  return short ? found.shortLabel : found.label;
+}
+
+export function addMonthsIso(dateIso: string, months: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateIso || '').trim());
+  if (!match || !Number.isFinite(months) || months <= 0) return '';
+  const y = Number(match[1]);
+  const m = Number(match[2]) - 1;
+  const d = Number(match[3]);
+  const target = new Date(Date.UTC(y, m + Math.round(months), 1));
+  const lastDayOfMonth = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  const clampedDay = Math.min(d, lastDayOfMonth);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${target.getUTCFullYear()}-${pad(target.getUTCMonth() + 1)}-${pad(clampedDay)}`;
+}
+
+export function getTodaySaoPauloIsoDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+export interface ProjetoVigenciaEvaluation {
+  configured: boolean;
+  status: 'vigente' | 'atencao' | 'vencido' | 'encerrado' | 'sem_data';
+  level: ContratoStatusNivel | 'neutro';
+  label: string;
+  hint: string;
+  daysRemaining: number | null;
+  reajusteDaysRemaining: number | null;
+  reajusteAlert: boolean;
+  modeloLabel: string;
+}
+
+export function evaluateProjetoVigencia(
+  unidade: DashboardDatabase['unidade'],
+  referenceDateIso?: string
+): ProjetoVigenciaEvaluation {
+  const modeloLabel = getProjetoVigenciaModeloLabel(
+    unidade.vigencia_modelo,
+    true,
+    unidade.vigencia_meses_ciclo
+  );
+  const alertWindow = Math.max(
+    0,
+    Math.min(365, typeof unidade.vigencia_alerta_dias === 'number' ? unidade.vigencia_alerta_dias : 60)
+  );
+  const todayIso =
+    referenceDateIso && /^\d{4}-\d{2}-\d{2}$/.test(referenceDateIso)
+      ? referenceDateIso
+      : getTodaySaoPauloIsoDate();
+
+  const parseUtcDay = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  const todayMs = parseUtcDay(todayIso);
+
+  const hasValidReajuste =
+    Boolean(unidade.vigencia_proximo_reajuste) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(unidade.vigencia_proximo_reajuste || '');
+  const reajusteDaysRemaining = hasValidReajuste
+    ? Math.round((parseUtcDay(unidade.vigencia_proximo_reajuste!) - todayMs) / (1000 * 60 * 60 * 24))
+    : null;
+  const reajusteAlert =
+    reajusteDaysRemaining !== null && reajusteDaysRemaining <= 45;
+
+  if (unidade.vigencia_status === 'encerrado') {
+    return {
+      configured: true,
+      status: 'encerrado',
+      level: 'vermelho',
+      label: 'Projeto Encerrado',
+      hint: unidade.vigencia_fim ? `Encerrado (prev. ${formatDateBR(unidade.vigencia_fim)})` : 'Encerrado manualmente',
+      daysRemaining: null,
+      reajusteDaysRemaining,
+      reajusteAlert: false,
+      modeloLabel,
+    };
+  }
+
+  const hasValidEnd =
+    Boolean(unidade.vigencia_fim) && /^\d{4}-\d{2}-\d{2}$/.test(unidade.vigencia_fim || '');
+  if (!hasValidEnd) {
+    return {
+      configured: Boolean(unidade.vigencia_modelo || unidade.vigencia_inicio),
+      status: 'sem_data',
+      level: 'neutro',
+      label: 'Vigência não definida',
+      hint: unidade.vigencia_inicio
+        ? `Início em ${formatDateBR(unidade.vigencia_inicio)}`
+        : 'Informe a data final no cadastro da unidade',
+      daysRemaining: null,
+      reajusteDaysRemaining,
+      reajusteAlert,
+      modeloLabel,
+    };
+  }
+
+  const daysRemaining = Math.round(
+    (parseUtcDay(unidade.vigencia_fim!) - todayMs) / (1000 * 60 * 60 * 24)
+  );
+  const fimBr = formatDateBR(unidade.vigencia_fim!);
+
+  if (daysRemaining < 0) {
+    return {
+      configured: true,
+      status: 'vencido',
+      level: 'vermelho',
+      label: `Vigência vencida (${fimBr})`,
+      hint: `Encerrada há ${Math.abs(daysRemaining)} dia${Math.abs(daysRemaining) === 1 ? '' : 's'} — renovar ou encerrar`,
+      daysRemaining,
+      reajusteDaysRemaining,
+      reajusteAlert,
+      modeloLabel,
+    };
+  }
+
+  if (daysRemaining <= alertWindow) {
+    return {
+      configured: true,
+      status: 'atencao',
+      level: 'amarelo',
+      label: `Projeto até ${fimBr}`,
+      hint:
+        daysRemaining === 0
+          ? 'Termina hoje — avaliar renovação'
+          : `Faltam ${daysRemaining} dia${daysRemaining === 1 ? '' : 's'} — avaliar renovação`,
+      daysRemaining,
+      reajusteDaysRemaining,
+      reajusteAlert,
+      modeloLabel,
+    };
+  }
+
+  return {
+    configured: true,
+    status: 'vigente',
+    level: 'verde',
+    label:
+      unidade.vigencia_status === 'renovado'
+        ? `Renovado até ${fimBr}`
+        : `Projeto até ${fimBr}`,
+    hint: `${daysRemaining} dia${daysRemaining === 1 ? '' : 's'} restantes`,
+    daysRemaining,
+    reajusteDaysRemaining,
+    reajusteAlert,
+    modeloLabel,
+  };
+}

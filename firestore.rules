@@ -626,12 +626,36 @@ service cloud.firestore {
     function isValidUnidadeMeta(u) {
       return u is map
         && u.keys().hasAll(['nome', 'gestora', 'municipio', 'competencia_destaque'])
-        && u.keys().hasOnly(['nome', 'gestora', 'municipio', 'competencia_destaque', 'institution_id'])
+        && u.keys().hasOnly([
+          'nome',
+          'gestora',
+          'municipio',
+          'competencia_destaque',
+          'institution_id',
+          'vigencia_inicio',
+          'vigencia_fim',
+          'vigencia_modelo',
+          'vigencia_meses_ciclo',
+          'vigencia_reajuste_anual',
+          'vigencia_proximo_reajuste',
+          'vigencia_alerta_dias',
+          'vigencia_status',
+          'vigencia_observacao'
+        ])
         && u.nome is string && u.nome.size() >= 1 && u.nome.size() <= 200
         && u.gestora is string && u.gestora.size() >= 1 && u.gestora.size() <= 200
         && (!('institution_id' in u) || u.institution_id == '' || isValidId(u.institution_id))
         && u.municipio is string && u.municipio.size() >= 1 && u.municipio.size() <= 160
-        && u.competencia_destaque is string && u.competencia_destaque.size() >= 1 && u.competencia_destaque.size() <= 80;
+        && u.competencia_destaque is string && u.competencia_destaque.size() >= 1 && u.competencia_destaque.size() <= 80
+        && (!('vigencia_inicio' in u) || u.vigencia_inicio == '' || isValidDateStr(u.vigencia_inicio))
+        && (!('vigencia_fim' in u) || u.vigencia_fim == '' || isValidDateStr(u.vigencia_fim))
+        && (!('vigencia_proximo_reajuste' in u) || u.vigencia_proximo_reajuste == '' || isValidDateStr(u.vigencia_proximo_reajuste))
+        && (!('vigencia_modelo' in u) || (u.vigencia_modelo is string && u.vigencia_modelo in ['prazo_determinado', '5_anos_renovavel_anual', '5_anos_direto_reajuste_anual', 'outro']))
+        && (!('vigencia_meses_ciclo' in u) || (u.vigencia_meses_ciclo is int && u.vigencia_meses_ciclo >= 1 && u.vigencia_meses_ciclo <= 240))
+        && (!('vigencia_reajuste_anual' in u) || u.vigencia_reajuste_anual is bool)
+        && (!('vigencia_alerta_dias' in u) || (u.vigencia_alerta_dias is int && u.vigencia_alerta_dias >= 0 && u.vigencia_alerta_dias <= 365))
+        && (!('vigencia_status' in u) || (u.vigencia_status is string && u.vigencia_status in ['ativo', 'renovado', 'encerrado']))
+        && (!('vigencia_observacao' in u) || (u.vigencia_observacao is string && u.vigencia_observacao.size() <= 500));
     }
 
     function isValidChartPreferences(cp) {

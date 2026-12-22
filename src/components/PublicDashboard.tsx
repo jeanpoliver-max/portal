@@ -29,6 +29,7 @@ import {
   contractMatchesFilters,
   deriveTemporalFields,
   evaluateContractStatus,
+  evaluateProjetoVigencia,
   formatCurrencyBR,
   formatDateBR,
   formatDiffBR,
@@ -1576,6 +1577,63 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
             </div>
           </div>
 
+          {(() => {
+            const vig = evaluateProjetoVigencia(db.unidade);
+            if (!vig.configured) return null;
+            const projectEnd =
+              db.unidade.vigencia_fim && /^\d{4}-\d{2}-\d{2}$/.test(db.unidade.vigencia_fim)
+                ? db.unidade.vigencia_fim
+                : null;
+            const exceedingCount = projectEnd
+              ? (db.contratos || []).filter(
+                  (c) =>
+                    !c.prazo_indeterminado &&
+                    !viewModel.supersededContractIds.has(c.id) &&
+                    !isClosedHistoricalContract(c) &&
+                    c.data_fim > projectEnd
+                ).length
+              : 0;
+            const bannerClass =
+              vig.level === 'vermelho'
+                ? 'border-red-100 bg-red-50/70 text-red-900'
+                : vig.level === 'amarelo'
+                ? 'border-amber-100 bg-amber-50/70 text-amber-900'
+                : 'border-emerald-100 bg-emerald-50/60 text-emerald-950';
+            const dotClass =
+              vig.level === 'vermelho'
+                ? 'bg-red-500'
+                : vig.level === 'amarelo'
+                ? 'bg-amber-500'
+                : vig.level === 'verde'
+                ? 'bg-emerald-500'
+                : 'bg-slate-400';
+
+            return (
+              <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5 text-xs ${bannerClass}`}>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+                    Vigência do Projeto: {vig.label}
+                  </span>
+                  <span className="opacity-80">
+                    {vig.modeloLabel} · {vig.hint}
+                  </span>
+                  {db.unidade.vigencia_proximo_reajuste && (
+                    <span className="opacity-90">
+                      · Próx. reajuste/renovação: <strong>{formatDateBR(db.unidade.vigencia_proximo_reajuste)}</strong>
+                    </span>
+                  )}
+                </div>
+                {exceedingCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                    {exceedingCount} contrato(s) ativo(s) ultrapassam a vigência do projeto
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+
           {contractFeedback && (
             <div className="border-b border-red-100 bg-red-50 px-5 py-2.5 text-xs font-medium text-red-700">
               {contractFeedback}
@@ -1650,9 +1708,20 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                           {c.valor > 0 ? formatCurrencyBR(c.valor) : 'Por demanda'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-slate-700">
-                          {c.prazo_indeterminado
-                            ? `Desde ${formatDateBR(c.data_inicio)} · Indet.`
-                            : `${formatDateBR(c.data_inicio)} a ${formatDateBR(c.data_fim)}`}
+                          <div>
+                            {c.prazo_indeterminado
+                              ? `Desde ${formatDateBR(c.data_inicio)} · Indet.`
+                              : `${formatDateBR(c.data_inicio)} a ${formatDateBR(c.data_fim)}`}
+                          </div>
+                          {!isHistorical &&
+                            !c.prazo_indeterminado &&
+                            db.unidade.vigencia_fim &&
+                            /^\d{4}-\d{2}-\d{2}$/.test(db.unidade.vigencia_fim) &&
+                            c.data_fim > db.unidade.vigencia_fim && (
+                              <p className="mt-0.5 font-sans text-[10px] font-semibold text-amber-800">
+                                Além da vigência do projeto ({formatDateBR(db.unidade.vigencia_fim)})
+                              </p>
+                            )}
                         </td>
                         <td className="px-4 py-3 text-xs">
                           {c.contrato_mae_id ? (

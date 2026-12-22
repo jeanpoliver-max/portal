@@ -247,7 +247,7 @@ function sanitizeContrato(c: ContratoUnidade, forUpdate = false) {
 
 function sanitizeUnitPayload(unitDb: DashboardUnitDatabase, uid: string, isCreate: boolean) {
   const analises = unitDb.analises_gestao;
-  const unidadeMeta: Record<string, string> = {
+  const unidadeMeta: Record<string, string | number | boolean> = {
     nome: clampStr(unitDb.unidade.nome, 200) || SEED_DATABASE.unidade.nome,
     gestora: clampStr(unitDb.unidade.gestora, 200) || SEED_DATABASE.unidade.gestora,
     municipio: clampStr(unitDb.unidade.municipio, 160) || SEED_DATABASE.unidade.municipio,
@@ -257,6 +257,57 @@ function sanitizeUnitPayload(unitDb: DashboardUnitDatabase, uid: string, isCreat
   };
   if (unitDb.unidade.institution_id && unitDb.unidade.institution_id.trim()) {
     unidadeMeta.institution_id = sanitizeId(unitDb.unidade.institution_id.trim());
+  }
+  const isoRegex = /^\d{4}-\d{2}-\d{2}$/;
+  if (unitDb.unidade.vigencia_inicio && isoRegex.test(unitDb.unidade.vigencia_inicio.trim())) {
+    unidadeMeta.vigencia_inicio = unitDb.unidade.vigencia_inicio.trim();
+  }
+  if (unitDb.unidade.vigencia_fim && isoRegex.test(unitDb.unidade.vigencia_fim.trim())) {
+    unidadeMeta.vigencia_fim = unitDb.unidade.vigencia_fim.trim();
+  }
+  if (
+    unitDb.unidade.vigencia_proximo_reajuste &&
+    isoRegex.test(unitDb.unidade.vigencia_proximo_reajuste.trim())
+  ) {
+    unidadeMeta.vigencia_proximo_reajuste = unitDb.unidade.vigencia_proximo_reajuste.trim();
+  }
+  if (
+    unitDb.unidade.vigencia_modelo === 'prazo_determinado' ||
+    unitDb.unidade.vigencia_modelo === '5_anos_renovavel_anual' ||
+    unitDb.unidade.vigencia_modelo === '5_anos_direto_reajuste_anual' ||
+    unitDb.unidade.vigencia_modelo === 'outro'
+  ) {
+    unidadeMeta.vigencia_modelo = unitDb.unidade.vigencia_modelo;
+  }
+  if (
+    typeof unitDb.unidade.vigencia_meses_ciclo === 'number' &&
+    Number.isFinite(unitDb.unidade.vigencia_meses_ciclo) &&
+    unitDb.unidade.vigencia_meses_ciclo >= 1
+  ) {
+    unidadeMeta.vigencia_meses_ciclo = Math.min(240, Math.round(unitDb.unidade.vigencia_meses_ciclo));
+  }
+  if (typeof unitDb.unidade.vigencia_reajuste_anual === 'boolean') {
+    unidadeMeta.vigencia_reajuste_anual = unitDb.unidade.vigencia_reajuste_anual;
+  }
+  if (
+    typeof unitDb.unidade.vigencia_alerta_dias === 'number' &&
+    Number.isFinite(unitDb.unidade.vigencia_alerta_dias) &&
+    unitDb.unidade.vigencia_alerta_dias >= 0
+  ) {
+    unidadeMeta.vigencia_alerta_dias = Math.min(365, Math.round(unitDb.unidade.vigencia_alerta_dias));
+  }
+  if (
+    unitDb.unidade.vigencia_status === 'ativo' ||
+    unitDb.unidade.vigencia_status === 'renovado' ||
+    unitDb.unidade.vigencia_status === 'encerrado'
+  ) {
+    unidadeMeta.vigencia_status = unitDb.unidade.vigencia_status;
+  }
+  if (typeof unitDb.unidade.vigencia_observacao === 'string') {
+    const obsClean = clampStr(unitDb.unidade.vigencia_observacao, 500);
+    if (obsClean) {
+      unidadeMeta.vigencia_observacao = obsClean;
+    }
   }
 
   const payload: Record<string, unknown> = {

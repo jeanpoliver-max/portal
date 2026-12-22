@@ -90,6 +90,20 @@ export function createNewUnitDatabase(params: {
   municipio: string;
   competencia_destaque: string;
   meta_ouvidoria_pct?: number;
+  vigencia?: Partial<
+    Pick<
+      DashboardDatabase['unidade'],
+      | 'vigencia_inicio'
+      | 'vigencia_fim'
+      | 'vigencia_modelo'
+      | 'vigencia_meses_ciclo'
+      | 'vigencia_reajuste_anual'
+      | 'vigencia_proximo_reajuste'
+      | 'vigencia_alerta_dias'
+      | 'vigencia_status'
+      | 'vigencia_observacao'
+    >
+  >;
 }): DashboardUnitDatabase {
   const empty = structuredClone(EMPTY_DATABASE);
   return {
@@ -101,6 +115,7 @@ export function createNewUnitDatabase(params: {
       ...(params.institution_id?.trim() ? { institution_id: params.institution_id.trim() } : {}),
       municipio: params.municipio.trim() || 'SC',
       competencia_destaque: params.competencia_destaque.trim() || 'Competência Atual',
+      ...(params.vigencia ?? {}),
     },
     meta_ouvidoria_pct: params.meta_ouvidoria_pct ?? 80,
     analises_gestao: {
