@@ -70,7 +70,12 @@ import {
   PortalUser,
   PublicTopicId,
 } from './types/dashboard';
-import { deriveTemporalFields, evaluateProjetoVigencia } from './utils/temporal';
+import {
+  deriveTemporalFields,
+  evaluateProjetoVigencia,
+  getProjetoFaseLabel,
+  getProjetoTipoLabel,
+} from './utils/temporal';
 import { generateDashboardPdfReport, PdfReportPayload } from './utils/pdfReport';
 
 const DEFAULT_FILTERS: FilterState = {
@@ -517,23 +522,36 @@ export default function App() {
   }, [portalUser, canOpenInstitutions, hasAcceptedCurrentLgpd]);
 
   const linkedPartnersCountByUnitId = useMemo(() => {
-    const counts: Record<string, number> = {};
+    const setsByUnit: Record<string, Set<string>> = {};
+    const addLink = (uId: string, pId: string) => {
+      if (!setsByUnit[uId]) setsByUnit[uId] = new Set();
+      setsByUnit[uId].add(pId);
+    };
     authorizedInstitutions
       .filter((inst) => inst.entity_type === 'parceiro')
       .forEach((partner) => {
-        (partner.linked_unit_ids || []).forEach((uId) => {
-          counts[uId] = (counts[uId] || 0) + 1;
-        });
+        (partner.linked_unit_ids || []).forEach((uId) => addLink(uId, partner.id));
       });
+    store.units.forEach((u) => {
+      if (u.unidade.partner_id) {
+        addLink(u.id, u.unidade.partner_id);
+      }
+    });
+    const counts: Record<string, number> = {};
+    Object.entries(setsByUnit).forEach(([uId, set]) => {
+      counts[uId] = set.size;
+    });
     return counts;
-  }, [authorizedInstitutions]);
+  }, [authorizedInstitutions, store.units]);
 
   const linkedPartnersForActiveUnit = useMemo(() => {
     if (!activePublicUnit) return [];
+    const directPartnerId = activePublicUnit.unidade.partner_id;
     return authorizedInstitutions.filter(
       (inst) =>
         inst.entity_type === 'parceiro' &&
-        (inst.linked_unit_ids || []).includes(activePublicUnit.id)
+        ((inst.linked_unit_ids || []).includes(activePublicUnit.id) ||
+          (Boolean(directPartnerId) && inst.id === directPartnerId))
     );
   }, [authorizedInstitutions, activePublicUnit]);
 
@@ -1063,6 +1081,38 @@ export default function App() {
             <p className="mt-0.5 text-xs text-slate-500">
               {activePublicUnit.unidade.gestora} · {activePublicUnit.unidade.municipio}
             </p>
+            {((activePublicUnit.unidade.projeto_fase &&
+              activePublicUnit.unidade.projeto_fase !== 'em_operacao') ||
+              (activePublicUnit.unidade.projeto_tipo &&
+                activePublicUnit.unidade.projeto_tipo !== 'gestao_unidade')) && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {activePublicUnit.unidade.projeto_fase &&
+                  activePublicUnit.unidade.projeto_fase !== 'em_operacao' && (
+                    <span
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                        activePublicUnit.unidade.projeto_fase === 'prospect'
+                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          : activePublicUnit.unidade.projeto_fase === 'implantacao'
+                          ? 'border-sky-200 bg-sky-50 text-[#00609e]'
+                          : 'border-slate-200 bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {getProjetoFaseLabel(activePublicUnit.unidade.projeto_fase, true)}
+                    </span>
+                  )}
+                {activePublicUnit.unidade.projeto_tipo &&
+                  activePublicUnit.unidade.projeto_tipo !== 'gestao_unidade' && (
+                    <span className="rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0F4C5C]">
+                      {getProjetoTipoLabel(activePublicUnit.unidade.projeto_tipo, true)}
+                    </span>
+                  )}
+              </div>
+            )}
+            {activePublicUnit.unidade.origem_recurso && (
+              <p className="mt-1 text-[11px] font-medium text-[#0F4C5C]">
+                {activePublicUnit.unidade.origem_recurso}
+              </p>
+            )}
             {(() => {
               const vig = evaluateProjetoVigencia(activePublicUnit.unidade);
               if (!vig.configured) return null;

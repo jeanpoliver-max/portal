@@ -264,7 +264,49 @@ function sanitizeUnitPayload(unitDb: DashboardUnitDatabase, uid: string, isCreat
   if (unitDb.unidade.institution_id && unitDb.unidade.institution_id.trim()) {
     unidadeMeta.institution_id = sanitizeId(unitDb.unidade.institution_id.trim());
   }
+  if (unitDb.unidade.partner_id && unitDb.unidade.partner_id.trim()) {
+    unidadeMeta.partner_id = sanitizeId(unitDb.unidade.partner_id.trim());
+    const cleanPartnerName = clampStr(unitDb.unidade.partner_nome, 200);
+    if (cleanPartnerName) {
+      unidadeMeta.partner_nome = cleanPartnerName;
+    }
+  }
+  if (
+    unitDb.unidade.projeto_fase === 'em_operacao' ||
+    unitDb.unidade.projeto_fase === 'prospect' ||
+    unitDb.unidade.projeto_fase === 'implantacao' ||
+    unitDb.unidade.projeto_fase === 'encerrado'
+  ) {
+    unidadeMeta.projeto_fase = unitDb.unidade.projeto_fase;
+  }
+  if (
+    unitDb.unidade.projeto_tipo === 'gestao_unidade' ||
+    unitDb.unidade.projeto_tipo === 'verba_parlamentar' ||
+    unitDb.unidade.projeto_tipo === 'contrato_privado' ||
+    unitDb.unidade.projeto_tipo === 'convenio_especial'
+  ) {
+    unidadeMeta.projeto_tipo = unitDb.unidade.projeto_tipo;
+  }
+  if (typeof unitDb.unidade.origem_recurso === 'string') {
+    const cleanOrigem = clampStr(unitDb.unidade.origem_recurso, 240);
+    if (cleanOrigem) {
+      unidadeMeta.origem_recurso = cleanOrigem;
+    }
+  }
+  if (
+    typeof unitDb.unidade.valor_estimado_projeto === 'number' &&
+    Number.isFinite(unitDb.unidade.valor_estimado_projeto) &&
+    unitDb.unidade.valor_estimado_projeto >= 0
+  ) {
+    unidadeMeta.valor_estimado_projeto = clampNum(unitDb.unidade.valor_estimado_projeto);
+  }
   const isoRegex = /^\d{4}-\d{2}-\d{2}$/;
+  if (
+    unitDb.unidade.data_prevista_assinatura &&
+    isoRegex.test(unitDb.unidade.data_prevista_assinatura.trim())
+  ) {
+    unidadeMeta.data_prevista_assinatura = unitDb.unidade.data_prevista_assinatura.trim();
+  }
   if (unitDb.unidade.vigencia_inicio && isoRegex.test(unitDb.unidade.vigencia_inicio.trim())) {
     unidadeMeta.vigencia_inicio = unitDb.unidade.vigencia_inicio.trim();
   }

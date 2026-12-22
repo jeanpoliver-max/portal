@@ -163,6 +163,18 @@ export type ProjetoVigenciaModelo =
 
 export type ProjetoVigenciaStatus = 'ativo' | 'renovado' | 'encerrado';
 
+export type ProjetoFase =
+  | 'em_operacao'
+  | 'prospect'
+  | 'implantacao'
+  | 'encerrado';
+
+export type ProjetoTipo =
+  | 'gestao_unidade'
+  | 'verba_parlamentar'
+  | 'contrato_privado'
+  | 'convenio_especial';
+
 export interface DashboardDatabase {
   id?: string;
   version: number;
@@ -170,8 +182,15 @@ export interface DashboardDatabase {
     nome: string;
     gestora: string;
     institution_id?: string;
+    partner_id?: string;
+    partner_nome?: string;
     municipio: string;
     competencia_destaque: string;
+    projeto_fase?: ProjetoFase;
+    projeto_tipo?: ProjetoTipo;
+    origem_recurso?: string;
+    valor_estimado_projeto?: number;
+    data_prevista_assinatura?: string; // YYYY-MM-DD
     vigencia_inicio?: string; // YYYY-MM-DD
     vigencia_fim?: string; // YYYY-MM-DD
     vigencia_modelo?: ProjetoVigenciaModelo;

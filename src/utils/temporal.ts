@@ -4,6 +4,8 @@ import {
   DashboardDatabase,
   DerivedTemporal,
   FilterState,
+  ProjetoFase,
+  ProjetoTipo,
   ProjetoVigenciaModelo,
   Sazonalidade,
   Semestre,
@@ -539,6 +541,42 @@ export function getProjetoVigenciaModeloLabel(
   if (modelo === 'prazo_determinado' && typeof mesesCiclo === 'number' && mesesCiclo > 0) {
     return short ? `Prazo ${mesesCiclo} ${mesesCiclo === 1 ? 'mês' : 'meses'}` : `${found.shortLabel} (${mesesCiclo} ${mesesCiclo === 1 ? 'mês' : 'meses'})`;
   }
+  return short ? found.shortLabel : found.label;
+}
+
+export const PROJETO_FASES: {
+  id: ProjetoFase;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { id: 'em_operacao', label: 'Em Operação (Contrato Ativo)', shortLabel: 'Em Operação' },
+  { id: 'prospect', label: 'Prospect / Em Negociação (Proposta enviada)', shortLabel: 'Prospect' },
+  { id: 'implantacao', label: 'Em Implantação (Pré-início)', shortLabel: 'Implantação' },
+  { id: 'encerrado', label: 'Encerrado / Arquivado', shortLabel: 'Encerrado' },
+];
+
+export const PROJETO_TIPOS: {
+  id: ProjetoTipo;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { id: 'gestao_unidade', label: 'Gestão de Unidade de Saúde', shortLabel: 'Gestão de Unidade' },
+  { id: 'verba_parlamentar', label: 'Projeto de Verba Parlamentar / Emenda', shortLabel: 'Verba Parlamentar' },
+  { id: 'contrato_privado', label: 'Projeto Cliente / Parceiro Privado', shortLabel: 'Cliente / Parceiro' },
+  { id: 'convenio_especial', label: 'Convênio / Projeto Especial', shortLabel: 'Convênio Especial' },
+];
+
+export function getProjetoFaseLabel(fase?: ProjetoFase, short = false): string {
+  const resolved = fase || 'em_operacao';
+  const found = PROJETO_FASES.find((f) => f.id === resolved);
+  if (!found) return 'Em Operação';
+  return short ? found.shortLabel : found.label;
+}
+
+export function getProjetoTipoLabel(tipo?: ProjetoTipo, short = false): string {
+  const resolved = tipo || 'gestao_unidade';
+  const found = PROJETO_TIPOS.find((t) => t.id === resolved);
+  if (!found) return 'Gestão de Unidade';
   return short ? found.shortLabel : found.label;
 }
 

@@ -632,6 +632,13 @@ service cloud.firestore {
           'municipio',
           'competencia_destaque',
           'institution_id',
+          'partner_id',
+          'partner_nome',
+          'projeto_fase',
+          'projeto_tipo',
+          'origem_recurso',
+          'valor_estimado_projeto',
+          'data_prevista_assinatura',
           'vigencia_inicio',
           'vigencia_fim',
           'vigencia_modelo',
@@ -645,6 +652,13 @@ service cloud.firestore {
         && u.nome is string && u.nome.size() >= 1 && u.nome.size() <= 200
         && u.gestora is string && u.gestora.size() >= 1 && u.gestora.size() <= 200
         && (!('institution_id' in u) || u.institution_id == '' || isValidId(u.institution_id))
+        && (!('partner_id' in u) || u.partner_id == '' || isValidId(u.partner_id))
+        && (!('partner_nome' in u) || (u.partner_nome is string && u.partner_nome.size() <= 200))
+        && (!('projeto_fase' in u) || (u.projeto_fase is string && u.projeto_fase in ['em_operacao', 'prospect', 'implantacao', 'encerrado']))
+        && (!('projeto_tipo' in u) || (u.projeto_tipo is string && u.projeto_tipo in ['gestao_unidade', 'verba_parlamentar', 'contrato_privado', 'convenio_especial']))
+        && (!('origem_recurso' in u) || (u.origem_recurso is string && u.origem_recurso.size() <= 240))
+        && (!('valor_estimado_projeto' in u) || isNonNegNumber(u.valor_estimado_projeto))
+        && (!('data_prevista_assinatura' in u) || u.data_prevista_assinatura == '' || isValidDateStr(u.data_prevista_assinatura))
         && u.municipio is string && u.municipio.size() >= 1 && u.municipio.size() <= 160
         && u.competencia_destaque is string && u.competencia_destaque.size() >= 1 && u.competencia_destaque.size() <= 80
         && (!('vigencia_inicio' in u) || u.vigencia_inicio == '' || isValidDateStr(u.vigencia_inicio))

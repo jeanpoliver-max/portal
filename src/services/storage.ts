@@ -93,6 +93,13 @@ export function createNewUnitDatabase(params: {
   vigencia?: Partial<
     Pick<
       DashboardDatabase['unidade'],
+      | 'partner_id'
+      | 'partner_nome'
+      | 'projeto_fase'
+      | 'projeto_tipo'
+      | 'origem_recurso'
+      | 'valor_estimado_projeto'
+      | 'data_prevista_assinatura'
       | 'vigencia_inicio'
       | 'vigencia_fim'
       | 'vigencia_modelo'

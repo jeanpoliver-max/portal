@@ -48,6 +48,8 @@ import {
   PrioridadeAlerta,
   ProducaoEspecialidade,
   ProducaoMedica,
+  ProjetoFase,
+  ProjetoTipo,
   ProjetoVigenciaModelo,
   ProjetoVigenciaStatus,
   PublicTopicId,
@@ -56,6 +58,8 @@ import {
   UnitPermissionFlags,
 } from '../types/dashboard';
 import {
+  PROJETO_FASES,
+  PROJETO_TIPOS,
   PROJETO_VIGENCIA_MODELOS,
   addMonthsIso,
   calculateAchievement,
@@ -72,6 +76,8 @@ import {
   formatFileSizeBR,
   formatNumberBR,
   generateId,
+  getProjetoFaseLabel,
+  getProjetoTipoLabel,
   getRecordSeasonality,
   getSupersededContractIds,
   isClosedHistoricalContract,
@@ -250,6 +256,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [unitNome, setUnitNome] = useState('');
   const [unitGestora, setUnitGestora] = useState('Hemera Gestão');
   const [unitInstitutionId, setUnitInstitutionId] = useState('');
+  const [unitPartnerId, setUnitPartnerId] = useState('');
+  const [unitPartnerNome, setUnitPartnerNome] = useState('');
+  const [unitProjetoFase, setUnitProjetoFase] = useState<ProjetoFase>('em_operacao');
+  const [unitProjetoTipo, setUnitProjetoTipo] = useState<ProjetoTipo>('gestao_unidade');
+  const [unitOrigemRecurso, setUnitOrigemRecurso] = useState('');
+  const [unitValorEstimado, setUnitValorEstimado] = useState('');
+  const [unitDataPrevistaAssinatura, setUnitDataPrevistaAssinatura] = useState('');
   const [registeredInstitutions, setRegisteredInstitutions] = useState<Institution[]>([]);
   const [registeredPartners, setRegisteredPartners] = useState<Institution[]>([]);
   const [unitMunicipio, setUnitMunicipio] = useState('');
@@ -301,6 +314,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setUnitNome(target.unidade.nome);
     setUnitGestora(target.unidade.gestora);
     setUnitInstitutionId(target.unidade.institution_id || '');
+    setUnitPartnerId(target.unidade.partner_id || '');
+    setUnitPartnerNome(target.unidade.partner_nome || '');
+    setUnitProjetoFase(target.unidade.projeto_fase || 'em_operacao');
+    setUnitProjetoTipo(target.unidade.projeto_tipo || 'gestao_unidade');
+    setUnitOrigemRecurso(target.unidade.origem_recurso || '');
+    setUnitValorEstimado(
+      target.unidade.valor_estimado_projeto != null
+        ? String(target.unidade.valor_estimado_projeto)
+        : ''
+    );
+    setUnitDataPrevistaAssinatura(target.unidade.data_prevista_assinatura || '');
     setUnitMunicipio(target.unidade.municipio);
     setUnitCompetencia(target.unidade.competencia_destaque);
     setUnitMetaOuvidoria(String(target.meta_ouvidoria_pct));
@@ -1478,6 +1502,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setUnitNome('');
     setUnitGestora('Hemera Gestão');
     setUnitInstitutionId('');
+    setUnitPartnerId('');
+    setUnitPartnerNome('');
+    setUnitProjetoFase('em_operacao');
+    setUnitProjetoTipo('gestao_unidade');
+    setUnitOrigemRecurso('');
+    setUnitValorEstimado('');
+    setUnitDataPrevistaAssinatura('');
     setUnitMunicipio('');
     setUnitCompetencia('Dezembro / 2026');
     setUnitMetaOuvidoria('80');
@@ -1513,7 +1544,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const buildUnitVigenciaPayload = (): Partial<DashboardDatabase['unidade']> => {
-    const out: Partial<DashboardDatabase['unidade']> = {};
+    const out: Partial<DashboardDatabase['unidade']> = {
+      projeto_fase: unitProjetoFase,
+      projeto_tipo: unitProjetoTipo,
+    };
+    if (unitPartnerId.trim()) {
+      out.partner_id = unitPartnerId.trim();
+      if (unitPartnerNome.trim()) {
+        out.partner_nome = unitPartnerNome.trim().slice(0, 200);
+      }
+    }
+    if (unitOrigemRecurso.trim()) {
+      out.origem_recurso = unitOrigemRecurso.trim().slice(0, 240);
+    }
+    const parsedValorEstimado = Number(String(unitValorEstimado).replace(',', '.'));
+    if (unitValorEstimado.trim() && Number.isFinite(parsedValorEstimado) && parsedValorEstimado >= 0) {
+      out.valor_estimado_projeto = parsedValorEstimado;
+    }
+    if (
+      unitDataPrevistaAssinatura &&
+      /^\d{4}-\d{2}-\d{2}$/.test(unitDataPrevistaAssinatura)
+    ) {
+      out.data_prevista_assinatura = unitDataPrevistaAssinatura;
+    }
     if (unitVigenciaModelo) out.vigencia_modelo = unitVigenciaModelo;
     if (unitVigenciaInicio && /^\d{4}-\d{2}-\d{2}$/.test(unitVigenciaInicio)) {
       out.vigencia_inicio = unitVigenciaInicio;
@@ -2057,6 +2110,146 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
+            {/* Classificação do Projeto: Prospect / Em Operação / Verba Parlamentar / Parceiro */}
+            <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3.5">
+              <div>
+                <h4 className="text-xs font-bold text-slate-900">
+                  Classificação do Projeto / Estágio e Vínculo com Parceiro
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Permite cadastrar unidades em fase de Prospect (proposta enviada aguardando contrato) ou projetos de curto prazo como Verba Parlamentar / Emendas, mantendo métricas, metas e contratos independentes.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Fase / Estágio
+                  </label>
+                  <select
+                    value={unitProjetoFase}
+                    onChange={(e) => setUnitProjetoFase(e.target.value as ProjetoFase)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    {PROJETO_FASES.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Tipo de Projeto
+                  </label>
+                  <select
+                    value={unitProjetoTipo}
+                    onChange={(e) => {
+                      const nextTipo = e.target.value as ProjetoTipo;
+                      setUnitProjetoTipo(nextTipo);
+                      if (nextTipo === 'verba_parlamentar' && !unitVigenciaModelo) {
+                        setUnitVigenciaModelo('prazo_determinado');
+                        if (!unitVigenciaMesesCiclo) setUnitVigenciaMesesCiclo('6');
+                      }
+                    }}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    {PROJETO_TIPOS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Cliente / Parceiro vinculado (opcional)
+                  </label>
+                  <select
+                    value={unitPartnerId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setUnitPartnerId(nextId);
+                      if (!nextId) {
+                        setUnitPartnerNome('');
+                        return;
+                      }
+                      const found = registeredPartners.find((p) => p.id === nextId);
+                      if (found) setUnitPartnerNome(found.nome_fantasia);
+                    }}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  >
+                    <option value="">Sem vínculo direto com parceiro</option>
+                    {registeredPartners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome_fantasia}
+                        {p.cnpj ? ` (${p.cnpj})` : ''}
+                      </option>
+                    ))}
+                    {unitPartnerId &&
+                      !registeredPartners.some((p) => p.id === unitPartnerId) && (
+                        <option value={unitPartnerId}>
+                          {unitPartnerNome || unitPartnerId} (vinculado)
+                        </option>
+                      )}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2 lg:col-span-1">
+                  <label className="block text-xs font-medium text-slate-700">
+                    {unitProjetoTipo === 'verba_parlamentar'
+                      ? 'Origem da Verba / Nº da Emenda (opcional)'
+                      : 'Origem do Recurso / Referência (opcional)'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    placeholder={
+                      unitProjetoTipo === 'verba_parlamentar'
+                        ? 'Ex.: Emenda Dep. Fulano · Portaria MS nº 123/2026'
+                        : 'Ex.: Chamamento Público 04/2026 ou Proposta Comercial'
+                    }
+                    value={unitOrigemRecurso}
+                    onChange={(e) => setUnitOrigemRecurso(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    {unitProjetoTipo === 'verba_parlamentar'
+                      ? 'Valor da Verba / Projeto (R$ · opcional)'
+                      : 'Valor Previsto da Proposta / Projeto (R$ · opcional)'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={unitValorEstimado}
+                    onChange={(e) => setUnitValorEstimado(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    {unitProjetoFase === 'prospect'
+                      ? 'Previsão de Assinatura / Retorno (opcional)'
+                      : 'Previsão de Liberação / Início (opcional)'}
+                  </label>
+                  <input
+                    type="date"
+                    value={unitDataPrevistaAssinatura}
+                    onChange={(e) => setUnitDataPrevistaAssinatura(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Vigência do Projeto / Contrato de Gestão */}
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -2103,6 +2296,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <span className="text-[11px] font-medium text-slate-500 mr-1">
                   Atalhos rápidos:
                 </span>
+                <button
+                  type="button"
+                  onClick={() => applyVigenciaPreset('prazo_determinado', 3, false)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0F4C5C]/40 hover:text-[#0F4C5C] cursor-pointer"
+                >
+                  3 meses
+                </button>
                 <button
                   type="button"
                   onClick={() => applyVigenciaPreset('prazo_determinado', 6, false)}
@@ -2329,18 +2529,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       className={isSelected ? 'bg-teal-50/40' : 'hover:bg-slate-50'}
                     >
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {u.unidade.nome}
-                        {isSelected && (
-                          <span className="ml-2 text-[11px] font-medium text-[#0F4C5C]">
-                            (Em edição)
-                          </span>
-                        )}
+                        <div>
+                          {u.unidade.nome}
+                          {isSelected && (
+                            <span className="ml-2 text-[11px] font-medium text-[#0F4C5C]">
+                              (Em edição)
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 font-normal">
+                          {u.unidade.projeto_fase && u.unidade.projeto_fase !== 'em_operacao' && (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                u.unidade.projeto_fase === 'prospect'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                  : u.unidade.projeto_fase === 'implantacao'
+                                  ? 'border-sky-200 bg-sky-50 text-[#00609e]'
+                                  : 'border-slate-200 bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {getProjetoFaseLabel(u.unidade.projeto_fase, true)}
+                            </span>
+                          )}
+                          {u.unidade.projeto_tipo && u.unidade.projeto_tipo !== 'gestao_unidade' && (
+                            <span className="rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0F4C5C]">
+                              {getProjetoTipoLabel(u.unidade.projeto_tipo, true)}
+                            </span>
+                          )}
+                          {u.unidade.valor_estimado_projeto != null &&
+                            u.unidade.valor_estimado_projeto > 0 && (
+                              <span className="font-mono text-[10px] text-slate-500">
+                                {formatCurrencyBR(u.unidade.valor_estimado_projeto)}
+                              </span>
+                            )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-slate-600">
                         <div>{u.unidade.gestora}</div>
                         {u.unidade.institution_id && (
                           <div className="text-[10px] font-semibold text-emerald-700">
                             Instituição vinculada
+                          </div>
+                        )}
+                        {u.unidade.partner_nome && (
+                          <div className="text-[10px] font-semibold text-[#0F4C5C]">
+                            Parceiro: {u.unidade.partner_nome}
                           </div>
                         )}
                       </td>
@@ -2358,6 +2591,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 ? ` · Reaj./Renov.: ${formatDateBR(u.unidade.vigencia_proximo_reajuste)}`
                                 : ''}
                             </div>
+                          </div>
+                        ) : u.unidade.data_prevista_assinatura ? (
+                          <div className="text-[11px] text-amber-800 font-medium">
+                            Prev.: {formatDateBR(u.unidade.data_prevista_assinatura)}
                           </div>
                         ) : (
                           <span className="text-[11px] text-slate-400">Não definida</span>
@@ -2383,6 +2620,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             setUnitNome(u.unidade.nome);
                             setUnitGestora(u.unidade.gestora);
                             setUnitInstitutionId(u.unidade.institution_id || '');
+                            setUnitPartnerId(u.unidade.partner_id || '');
+                            setUnitPartnerNome(u.unidade.partner_nome || '');
+                            setUnitProjetoFase(u.unidade.projeto_fase || 'em_operacao');
+                            setUnitProjetoTipo(u.unidade.projeto_tipo || 'gestao_unidade');
+                            setUnitOrigemRecurso(u.unidade.origem_recurso || '');
+                            setUnitValorEstimado(
+                              u.unidade.valor_estimado_projeto != null
+                                ? String(u.unidade.valor_estimado_projeto)
+                                : ''
+                            );
+                            setUnitDataPrevistaAssinatura(u.unidade.data_prevista_assinatura || '');
                             setUnitMunicipio(u.unidade.municipio);
                             setUnitCompetencia(u.unidade.competencia_destaque);
                             setUnitMetaOuvidoria(String(u.meta_ouvidoria_pct));

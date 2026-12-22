@@ -31,6 +31,8 @@ import {
   evaluateProjetoVigencia,
   formatCurrencyBR,
   formatDateBR,
+  getProjetoFaseLabel,
+  getProjetoTipoLabel,
   getSupersededContractIds,
   isClosedHistoricalContract,
 } from '../utils/temporal';
@@ -266,6 +268,15 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
     const items: RadarItem[] = [];
     units.forEach((u) => {
       const vig = evaluateProjetoVigencia(u.unidade);
+      const faseTag =
+        u.unidade.projeto_fase && u.unidade.projeto_fase !== 'em_operacao'
+          ? getProjetoFaseLabel(u.unidade.projeto_fase, true)
+          : null;
+      const tipoTag =
+        u.unidade.projeto_tipo && u.unidade.projeto_tipo !== 'gestao_unidade'
+          ? getProjetoTipoLabel(u.unidade.projeto_tipo, true)
+          : null;
+
       if (vig.configured && u.unidade.vigencia_fim && /^\d{4}-\d{2}-\d{2}$/.test(u.unidade.vigencia_fim)) {
         const level: RadarLevel =
           vig.level === 'vermelho' || vig.level === 'amarelo' || vig.level === 'verde'
@@ -278,11 +289,62 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
           daysRemaining: vig.daysRemaining ?? 9999,
           dateIso: u.unidade.vigencia_fim,
           title: `Projeto: ${u.unidade.nome}`,
-          subtitle: `${u.unidade.gestora} · ${u.unidade.municipio} · ${vig.modeloLabel}`,
+          subtitle: [
+            faseTag,
+            tipoTag,
+            u.unidade.gestora,
+            u.unidade.municipio,
+            vig.modeloLabel,
+            u.unidade.origem_recurso,
+          ]
+            .filter(Boolean)
+            .join(' · '),
           unitId: u.id,
           unitName: u.unidade.nome,
+          entityName: u.unidade.partner_nome || undefined,
           statusLabel: vig.label,
           hint: vig.hint,
+          valor:
+            u.unidade.valor_estimado_projeto && u.unidade.valor_estimado_projeto > 0
+              ? u.unidade.valor_estimado_projeto
+              : null,
+        });
+      } else if (
+        u.unidade.data_prevista_assinatura &&
+        /^\d{4}-\d{2}-\d{2}$/.test(u.unidade.data_prevista_assinatura) &&
+        (u.unidade.projeto_fase === 'prospect' || u.unidade.projeto_fase === 'implantacao')
+      ) {
+        const prevDate = u.unidade.data_prevista_assinatura;
+        const ev = evaluateCndSemaphore(prevDate, 15);
+        items.push({
+          id: `proj-prev-${u.id}`,
+          kind: 'projeto',
+          level: ev.level,
+          daysRemaining: ev.daysRemaining,
+          dateIso: prevDate,
+          title: `${faseTag || 'Prospect'}: ${u.unidade.nome}`,
+          subtitle: [
+            tipoTag,
+            u.unidade.gestora,
+            u.unidade.municipio,
+            u.unidade.origem_recurso,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          unitId: u.id,
+          unitName: u.unidade.nome,
+          entityName: u.unidade.partner_nome || undefined,
+          statusLabel:
+            ev.level === 'vermelho'
+              ? 'Previsão vencida'
+              : ev.level === 'amarelo'
+              ? 'Assinatura próxima'
+              : 'Previsto',
+          hint: ev.hint,
+          valor:
+            u.unidade.valor_estimado_projeto && u.unidade.valor_estimado_projeto > 0
+              ? u.unidade.valor_estimado_projeto
+              : null,
         });
       }
 
