@@ -3,10 +3,13 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -446,7 +449,7 @@ export async function loadAllUnitsFromCloud(
   if (!portalUser || canUserAccessAnyUnitWildcard(portalUser)) {
     unitDocs = await fetchPublicCollection<
       DashboardUnitDatabase & { inicializado?: boolean }
-    >('unidades', 50);
+    >('unidades', 200);
   } else {
     const allowedIds = getPermittedViewUnitIds(portalUser);
     if (allowedIds.length === 0) {
@@ -573,7 +576,41 @@ async function commitBatchedOps(ops: BatchOp[], pathForError: string): Promise<v
   }
 }
 
-async function buildPublishUnitOps(
+async function saveUnitParentDoc(
+  unitDb: DashboardUnitDatabase,
+  uid: string,
+  unitExistsInCloud: boolean
+): Promise<void> {
+  const unitId = sanitizeId(unitDb.id);
+  const unitRef = doc(db, 'unidades', unitId);
+  const path = `unidades/${unitId}`;
+
+  try {
+    if (unitExistsInCloud) {
+      await updateDoc(unitRef, sanitizeUnitPayload(unitDb, uid, false));
+    } else {
+      await setDoc(unitRef, sanitizeUnitPayload(unitDb, uid, true));
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      unitExistsInCloud ? OperationType.UPDATE : OperationType.CREATE,
+      path
+    );
+  }
+
+  // Confirma leitura direta no servidor para garantir que o documento foi gravado na nuvem
+  try {
+    const verifiedSnap = await getDocFromServer(unitRef);
+    if (!verifiedSnap.exists()) {
+      throw new Error('O documento da unidade não foi confirmado no servidor após a gravação.');
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+async function buildPublishSubcollectionOps(
   unitDb: DashboardUnitDatabase,
   uid: string,
   unitExistsInCloud: boolean
@@ -602,13 +639,6 @@ async function buildPublishUnitOps(
     : [[], [], [], [], [], [], []];
 
   const ops: BatchOp[] = [];
-  const unitRef = doc(db, 'unidades', unitId);
-
-  if (unitExistsInCloud) {
-    ops.push((b) => b.update(unitRef, sanitizeUnitPayload(unitDb, uid, false)));
-  } else {
-    ops.push((b) => b.set(unitRef, sanitizeUnitPayload(unitDb, uid, true)));
-  }
 
   const syncSub = <T extends { id: string }>(
     subName: string,
@@ -705,11 +735,38 @@ async function buildPublishUnitOps(
   return ops;
 }
 
+export function describeFirestoreSyncError(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  let inner = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      inner = parsed.error;
+    }
+  } catch {
+    // raw já é mensagem simples
+  }
+  const lower = inner.toLowerCase();
+  if (lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
+    return 'Limite diário do Firestore atingido. Tente novamente mais tarde.';
+  }
+  if (lower.includes('permission') || lower.includes('missing or insufficient permissions')) {
+    return 'Gravação bloqueada pelas regras de segurança do servidor para o seu usuário. Verifique se está logado como Master Admin com e-mail verificado.';
+  }
+  if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+    return 'Sem conexão estável com o servidor Firestore. Verifique a internet e tente salvar novamente.';
+  }
+  if (lower.includes('somente o master admin')) {
+    return inner;
+  }
+  return fallback;
+}
+
 export async function publishAllUnitsToCloud(
   units: DashboardUnitDatabase[],
   uid: string
 ): Promise<void> {
-  const existingUnits = await fetchPublicCollection<{ id: string }>('unidades', 50);
+  const existingUnits = await fetchPublicCollection<{ id: string }>('unidades', 200);
   const existingIds = new Set(existingUnits.map((u) => u.id));
   const nextIds = new Set(units.map((u) => sanitizeId(u.id)));
 
@@ -721,8 +778,14 @@ export async function publishAllUnitsToCloud(
 
   for (const unit of units) {
     const safeId = sanitizeId(unit.id);
-    const ops = await buildPublishUnitOps(unit, uid, existingIds.has(safeId));
-    await commitBatchedOps(ops, `unidades/${safeId}`);
+    const existsInCloud = existingIds.has(safeId);
+    // Fase 1: grava e confirma o documento principal da unidade primeiro
+    await saveUnitParentDoc(unit, uid, existsInCloud);
+    // Fase 2: grava subcoleções somente após o documento pai existir na nuvem
+    const subOps = await buildPublishSubcollectionOps(unit, uid, existsInCloud);
+    if (subOps.length > 0) {
+      await commitBatchedOps(subOps, `unidades/${safeId}`);
+    }
     if (unit.contratos && unit.contratos.length > 0) {
       await syncPendingLocalContractFilesForUnit(safeId, unit.contratos, uid);
     }
@@ -745,10 +808,23 @@ export async function syncUnitDiffToCloud(
     if (portalUser && portalUser.role !== 'master_admin') {
       throw new Error('Somente o Master Admin pode publicar uma nova unidade na nuvem.');
     }
-    const existingUnits = await fetchPublicCollection<{ id: string }>('unidades', 50);
-    const existsInCloud = existingUnits.some((u) => u.id === unitId);
-    const ops = await buildPublishUnitOps(nextUnit, uid, existsInCloud);
-    await commitBatchedOps(ops, `unidades/${unitId}`);
+    // Verificação direta por ID no Firestore (não depende de limite de lista ou filtro)
+    let existsInCloud = false;
+    try {
+      const existingSnap = await getDoc(doc(db, 'unidades', unitId));
+      existsInCloud = existingSnap.exists();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `unidades/${unitId}`);
+    }
+
+    // Fase 1: grava e confirma no servidor o documento principal da unidade
+    await saveUnitParentDoc(nextUnit, uid, existsInCloud);
+
+    // Fase 2: grava subcoleções (se houver) separadamente, evitando rollback do doc pai
+    const subOps = await buildPublishSubcollectionOps(nextUnit, uid, existsInCloud);
+    if (subOps.length > 0) {
+      await commitBatchedOps(subOps, `unidades/${unitId}`);
+    }
     if (nextUnit.contratos && nextUnit.contratos.length > 0 && perms.can_upload) {
       await syncPendingLocalContractFilesForUnit(unitId, nextUnit.contratos, uid);
     }

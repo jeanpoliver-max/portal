@@ -125,6 +125,7 @@ export function createNewUnitDatabase(params: {
       ...(params.vigencia ?? {}),
     },
     meta_ouvidoria_pct: params.meta_ouvidoria_pct ?? 80,
+    sazonalidades: [],
     analises_gestao: {
       resumo_executivo: '',
       visao_mensal: '',

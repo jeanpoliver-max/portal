@@ -107,7 +107,7 @@ interface AdminPanelProps {
   initialEditUnitId?: string | null;
   onClearInitialEditUnitId?: () => void;
   onSelectAdminUnit: (unitId: string) => void;
-  onCreateUnit: (newUnit: DashboardUnitDatabase) => Promise<void>;
+  onCreateUnit: (newUnit: DashboardUnitDatabase) => Promise<{ ok: boolean; error?: string }>;
   onDeleteUnit: (unitId: string) => Promise<void>;
   onUpdateDb: (nextDb: DashboardDatabase, toastMsg?: string) => void;
   onLockAdmin: () => void;
@@ -277,6 +277,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [unitVigenciaAlertaDias, setUnitVigenciaAlertaDias] = useState('60');
   const [unitVigenciaStatus, setUnitVigenciaStatus] = useState<ProjetoVigenciaStatus>('ativo');
   const [unitVigenciaObs, setUnitVigenciaObs] = useState('');
+  const [unitSaving, setUnitSaving] = useState(false);
+  const [unitSaveError, setUnitSaveError] = useState<string | null>(null);
   const [confirmDeleteUnitId, setConfirmDeleteUnitId] = useState<string | null>(null);
 
   const institutionsLoadedRef = useRef(false);
@@ -1521,6 +1523,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setUnitVigenciaAlertaDias('60');
     setUnitVigenciaStatus('ativo');
     setUnitVigenciaObs('');
+    setUnitSaveError(null);
   };
 
   const applyVigenciaPreset = (
@@ -1632,40 +1635,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleSaveUnitForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (unitSaving) return;
     if (!unitNome.trim()) return;
     if (!unitEditId && !isMaster) return;
     if (unitEditId && !isMaster && !canGoals) return;
 
-    const vigenciaPayload = buildUnitVigenciaPayload();
+    setUnitSaveError(null);
+    setUnitSaving(true);
 
-    if (unitEditId) {
-      const targetUnit = units.find((u) => u.id === unitEditId);
-      if (!targetUnit) return;
-      const unidadePayload: DashboardUnitDatabase['unidade'] = {
-        nome: unitNome.trim(),
-        gestora: unitGestora.trim() || 'Hemera Gestão',
-        municipio: unitMunicipio.trim() || 'SC',
-        competencia_destaque: unitCompetencia.trim() || 'Competência Atual',
-        ...vigenciaPayload,
-      };
-      if (unitInstitutionId.trim()) {
-        unidadePayload.institution_id = unitInstitutionId.trim();
-      }
-      if (targetUnit.id === db.id) {
-        onUpdateDb(
-          {
-            ...db,
-            unidade: unidadePayload,
-            meta_ouvidoria_pct: Math.min(
-              100,
-              Math.max(1, Number(unitMetaOuvidoria) || 80)
-            ),
-          },
-          'Dados da unidade atualizados.'
-        );
-      } else {
-        onSelectAdminUnit(targetUnit.id);
-        await onCreateUnit({
+    try {
+      const vigenciaPayload = buildUnitVigenciaPayload();
+
+      if (unitEditId) {
+        const targetUnit = units.find((u) => u.id === unitEditId);
+        if (!targetUnit) return;
+        const unidadePayload: DashboardUnitDatabase['unidade'] = {
+          nome: unitNome.trim(),
+          gestora: unitGestora.trim() || 'Hemera Gestão',
+          municipio: unitMunicipio.trim() || 'SC',
+          competencia_destaque: unitCompetencia.trim() || 'Competência Atual',
+          ...vigenciaPayload,
+        };
+        if (unitInstitutionId.trim()) {
+          unidadePayload.institution_id = unitInstitutionId.trim();
+        }
+        const result = await onCreateUnit({
           ...targetUnit,
           unidade: unidadePayload,
           meta_ouvidoria_pct: Math.min(
@@ -1673,39 +1667,55 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             Math.max(1, Number(unitMetaOuvidoria) || 80)
           ),
         });
+        if (!result.ok) {
+          setUnitSaveError(
+            result.error ||
+              'Não foi possível salvar as alterações da unidade na nuvem. Tente novamente.'
+          );
+          return;
+        }
+        onAuditAction?.(
+          'RECORD_UPDATED',
+          'unidade',
+          targetUnit.id,
+          `Dados cadastrais da unidade "${unitNome.trim()}" atualizados.`
+        );
+        resetUnitForm();
+        return;
+      }
+
+      let baseId = slugifyUnitId(unitNome);
+      if (units.some((u) => u.id === baseId)) {
+        baseId = `${baseId}-${Date.now().toString().slice(-4)}`;
+      }
+      const created = createNewUnitDatabase({
+        id: baseId,
+        nome: unitNome,
+        gestora: unitGestora,
+        institution_id: unitInstitutionId || undefined,
+        municipio: unitMunicipio,
+        competencia_destaque: unitCompetencia,
+        meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitMetaOuvidoria) || 80)),
+        vigencia: vigenciaPayload,
+      });
+      const result = await onCreateUnit(created);
+      if (!result.ok) {
+        setUnitSaveError(
+          result.error ||
+            'Não foi possível gravar a nova unidade na nuvem. Verifique sua conexão e tente novamente.'
+        );
+        return;
       }
       onAuditAction?.(
-        'RECORD_UPDATED',
+        'RECORD_CREATED',
         'unidade',
-        targetUnit.id,
-        `Dados cadastrais da unidade "${unitNome.trim()}" atualizados.`
+        created.id,
+        `Nova unidade criada: "${created.unidade.nome}" (${created.unidade.municipio}).`
       );
       resetUnitForm();
-      return;
+    } finally {
+      setUnitSaving(false);
     }
-
-    let baseId = slugifyUnitId(unitNome);
-    if (units.some((u) => u.id === baseId)) {
-      baseId = `${baseId}-${Date.now().toString().slice(-4)}`;
-    }
-    const created = createNewUnitDatabase({
-      id: baseId,
-      nome: unitNome,
-      gestora: unitGestora,
-      institution_id: unitInstitutionId || undefined,
-      municipio: unitMunicipio,
-      competencia_destaque: unitCompetencia,
-      meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitMetaOuvidoria) || 80)),
-      vigencia: vigenciaPayload,
-    });
-    await onCreateUnit(created);
-    onAuditAction?.(
-      'RECORD_CREATED',
-      'unidade',
-      created.id,
-      `Nova unidade criada: "${created.unidade.nome}" (${created.unidade.municipio}).`
-    );
-    resetUnitForm();
   };
 
   const handleExportCSV = () => {
@@ -2462,23 +2472,53 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
+              {unitSaveError && (
+                <div
+                  role="alert"
+                  className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+                >
+                  <div>
+                    <strong className="font-semibold">A unidade ainda não foi salva na nuvem: </strong>
+                    <span>{unitSaveError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUnitSaveError(null)}
+                    className="shrink-0 text-red-600 hover:text-red-900 cursor-pointer"
+                    aria-label="Fechar aviso"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
                 {unitEditId && (
                   <button
                     type="button"
+                    disabled={unitSaving || isSyncingCloud}
                     onClick={resetUnitForm}
-                    className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
                   >
                     Cancelar edição
                   </button>
                 )}
                 <button
                   type="submit"
-                  disabled={isSyncingCloud}
+                  disabled={unitSaving || isSyncingCloud}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  {unitEditId ? 'Atualizar Unidade' : 'Criar Unidade e Selecionar'}
+                  {unitSaving || isSyncingCloud ? (
+                    <>
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      Salvando na nuvem...
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-3.5 w-3.5" />
+                      {unitEditId ? 'Atualizar Unidade' : 'Criar Unidade e Selecionar'}
+                    </>
+                  )}
                 </button>
               </div>
             </form>

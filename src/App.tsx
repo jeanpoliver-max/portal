@@ -38,6 +38,7 @@ import {
 } from './services/auditLogs';
 import {
   deleteUnitFromCloud,
+  describeFirestoreSyncError,
   loadAllUnitsFromCloud,
   publishAllUnitsToCloud,
   syncUnitDiffToCloud,
@@ -682,6 +683,7 @@ export default function App() {
       }
 
       if (authUser) {
+        const previousStore = storeRef.current;
         setIsSyncingCloud(true);
         const syncPromise =
           !cloudInitialized && portalUser.role === 'master_admin'
@@ -694,13 +696,16 @@ export default function App() {
             if (msg) showToast(`${msg} (Salvo na nuvem)`);
           })
           .catch((err) => {
-            const errMsg = err instanceof Error ? err.message : '';
+            console.error('Erro ao gravar atualização da unidade no Firestore:', err);
+            setStore(previousStore);
+            if (portalUser.role === 'master_admin') {
+              saveMultiUnitStore(previousStore);
+            }
             showToast(
-              errMsg.includes('Quota exceeded')
-                ? 'Limite diário do Firestore atingido; tente novamente mais tarde.'
-                : errMsg.includes('permission') || errMsg.includes('PERMISSION_DENIED')
-                ? 'Operação bloqueada pelas regras de segurança do servidor para o seu perfil.'
-                : 'Alteração registrada localmente, mas falhou ao gravar no Firestore.'
+              describeFirestoreSyncError(
+                err,
+                'Não foi possível gravar a alteração no Firestore. A tela foi restaurada para evitar perda de sincronismo.'
+              )
             );
           })
           .finally(() => {
@@ -719,25 +724,21 @@ export default function App() {
   );
 
   const handleCreateOrSaveOtherUnit = useCallback(
-    async (unitObj: DashboardUnitDatabase) => {
-      if (!enforceActiveSessionOrLogout() || !portalUser || !authUser) return;
+    async (unitObj: DashboardUnitDatabase): Promise<{ ok: boolean; error?: string }> => {
+      if (!enforceActiveSessionOrLogout() || !portalUser || !authUser) {
+        return { ok: false, error: 'Sessão expirada ou não autenticada. Faça login novamente.' };
+      }
       const exists = storeRef.current.units.some((u) => u.id === unitObj.id);
       if (!exists && portalUser.role !== 'master_admin') {
-        showToast('Apenas o Master Admin pode criar novas unidades.');
-        return;
+        const msg = 'Apenas o Master Admin pode criar novas unidades.';
+        showToast(msg);
+        return { ok: false, error: msg };
       }
 
       const prevUnit = storeRef.current.units.find((u) => u.id === unitObj.id);
       const nextUnits = exists
         ? storeRef.current.units.map((u) => (u.id === unitObj.id ? unitObj : u))
         : [...storeRef.current.units, unitObj];
-
-      const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
-      setStore(nextStore);
-      if (portalUser.role === 'master_admin') {
-        saveMultiUnitStore(nextStore);
-      }
-      setAdminUnitId(unitObj.id);
 
       setIsSyncingCloud(true);
       try {
@@ -746,14 +747,28 @@ export default function App() {
         } else {
           await syncUnitDiffToCloud(prevUnit, unitObj, authUser.uid, cloudInitialized, portalUser);
         }
+
+        const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
+        setStore(nextStore);
+        if (portalUser.role === 'master_admin') {
+          saveMultiUnitStore(nextStore);
+        }
         setCloudInitialized(true);
+        setAdminUnitId(unitObj.id);
         showToast(
           exists
-            ? 'Unidade atualizada na nuvem.'
-            : 'Nova unidade criada e publicada na nuvem.'
+            ? 'Unidade atualizada e confirmada na nuvem.'
+            : 'Nova unidade salva e confirmada na nuvem.'
         );
-      } catch {
-        showToast('Falha ao gravar alterações da unidade no Firestore.');
+        return { ok: true };
+      } catch (err) {
+        console.error('Erro ao salvar unidade no Firestore:', err);
+        const msg = describeFirestoreSyncError(
+          err,
+          'Não foi possível gravar a unidade no banco de dados (Firestore). Tente novamente.'
+        );
+        showToast(msg);
+        return { ok: false, error: msg };
       } finally {
         setIsSyncingCloud(false);
       }
@@ -835,6 +850,23 @@ export default function App() {
         return;
       }
       if (storeRef.current.units.length <= 1) return;
+
+      if (cloudInitialized) {
+        setIsSyncingCloud(true);
+        try {
+          await deleteUnitFromCloud(unitId);
+        } catch (err) {
+          console.error('Erro ao excluir unidade no Firestore:', err);
+          showToast(
+            describeFirestoreSyncError(err, 'Falha ao excluir a unidade no Firestore.')
+          );
+          setIsSyncingCloud(false);
+          return;
+        } finally {
+          setIsSyncingCloud(false);
+        }
+      }
+
       const nextUnits = storeRef.current.units.filter((u) => u.id !== unitId);
       const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
       setStore(nextStore);
@@ -848,19 +880,11 @@ export default function App() {
         updateUrlUnitParam(null);
       }
 
-      if (cloudInitialized) {
-        setIsSyncingCloud(true);
-        try {
-          await deleteUnitFromCloud(unitId);
-          showToast('Unidade removida da base e da nuvem.');
-        } catch {
-          showToast('Falha ao excluir unidade no Firestore.');
-        } finally {
-          setIsSyncingCloud(false);
-        }
-      } else {
-        showToast('Unidade removida.');
-      }
+      showToast(
+        cloudInitialized
+          ? 'Unidade removida da base e confirmada na nuvem.'
+          : 'Unidade removida.'
+      );
     },
     [
       adminUnitId,
@@ -881,8 +905,14 @@ export default function App() {
       await publishAllUnitsToCloud(storeRef.current.units, authUser.uid);
       setCloudInitialized(true);
       showToast('Todas as unidades e dados foram publicados na nuvem.');
-    } catch {
-      showToast('Erro ao publicar a base na nuvem. Verifique as permissões.');
+    } catch (err) {
+      console.error('Erro ao publicar base na nuvem:', err);
+      showToast(
+        describeFirestoreSyncError(
+          err,
+          'Erro ao publicar a base na nuvem. Verifique as permissões.'
+        )
+      );
     } finally {
       setIsSyncingCloud(false);
     }
