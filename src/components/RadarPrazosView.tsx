@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -20,6 +20,7 @@ import {
   PublicTopicId,
 } from '../types/dashboard';
 import {
+  InstitutionBundle,
   evaluateCndSemaphore,
   evaluateContractStatus as evaluateInstitutionContractStatus,
   listAuthorizedInstitutions,
@@ -94,7 +95,9 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
   onEditUnit,
   onOpenInstitution,
 }) => {
-  const [companyItems, setCompanyItems] = useState<RadarItem[]>([]);
+  const [companyBundles, setCompanyBundles] = useState<
+    { inst: Institution; bundle: InstitutionBundle }[]
+  >([]);
   const [loadedInstitutions, setLoadedInstitutions] = useState<Institution[]>([]);
   const [loadingCompanies, setLoadingCompanies] = useState(false);
   const [companyWarning, setCompanyWarning] = useState<string | null>(null);
@@ -105,9 +108,12 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
   const [entityFilter, setEntityFilter] = useState<string>('todas');
   const [search, setSearch] = useState('');
 
+  const portalUserRef = useRef(portalUser);
+  portalUserRef.current = portalUser;
+
   const loadCompaniesDeadlines = useCallback(async () => {
     if (!canOpenInstitutions) {
-      setCompanyItems([]);
+      setCompanyBundles([]);
       setLoadedInstitutions([]);
       setCompanyWarning(null);
       return;
@@ -115,11 +121,11 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
     setLoadingCompanies(true);
     setCompanyWarning(null);
     try {
-      const institutions = await listAuthorizedInstitutions(portalUser);
+      const institutions = await listAuthorizedInstitutions(portalUserRef.current);
       setLoadedInstitutions(institutions);
 
       if (institutions.length === 0) {
-        setCompanyItems([]);
+        setCompanyBundles([]);
         return;
       }
 
@@ -130,109 +136,18 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
         })
       );
 
-      const nextItems: RadarItem[] = [];
+      const loaded: { inst: Institution; bundle: InstitutionBundle }[] = [];
       let failedCount = 0;
 
       results.forEach((res) => {
-        if (res.status !== 'fulfilled') {
+        if (res.status === 'fulfilled') {
+          loaded.push(res.value);
+        } else {
           failedCount += 1;
-          return;
         }
-        const { inst, bundle } = res.value;
-        const entityTag = inst.entity_type === 'parceiro' ? 'Parceiro' : 'Instituição';
-
-        bundle.contracts.forEach((ctr) => {
-          const ev = evaluateInstitutionContractStatus(ctr);
-          const matchedUnit = ctr.unit_id
-            ? units.find((u) => u.id === ctr.unit_id)
-            : undefined;
-          nextItems.push({
-            id: `inst-ctr-${inst.id}-${ctr.id}`,
-            kind: 'contrato_empresa',
-            level: ev.level,
-            daysRemaining: ev.daysRemaining,
-            dateIso: ctr.data_fim,
-            title: ctr.numero_contrato ? `Contrato ${ctr.numero_contrato}` : ctr.objeto || 'Contrato',
-            subtitle: [
-              `${entityTag}: ${inst.nome_fantasia}`,
-              ctr.municipality_nome,
-              ctr.unit_nome || matchedUnit?.unidade.nome,
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            unitId: ctr.unit_id || undefined,
-            unitName: ctr.unit_nome || matchedUnit?.unidade.nome,
-            institution: inst,
-            entityName: inst.nome_fantasia,
-            statusLabel: ev.status,
-            hint: ev.hint,
-            valor: ctr.valor_mensal ?? ctr.valor_global ?? null,
-          });
-        });
-
-        bundle.cnds
-          .filter((cnd) => cnd.is_current)
-          .forEach((cnd) => {
-            const ev = evaluateCndSemaphore(
-              cnd.data_vencimento,
-              cnd.dias_para_alerta || inst.cnd_alerta_dias_padrao || 30
-            );
-            nextItems.push({
-              id: `inst-cnd-${inst.id}-${cnd.id}`,
-              kind: 'cnd',
-              level: ev.level,
-              daysRemaining: ev.daysRemaining,
-              dateIso: cnd.data_vencimento,
-              title: cnd.tipo_nome,
-              subtitle: [`${entityTag}: ${inst.nome_fantasia}`, cnd.orgao_emissor]
-                .filter(Boolean)
-                .join(' · '),
-              institution: inst,
-              entityName: inst.nome_fantasia,
-              statusLabel: ev.label,
-              hint: ev.hint,
-            });
-          });
-
-        bundle.letters
-          .filter(
-            (l) =>
-              Boolean(l.data_validade) &&
-              /^\d{4}-\d{2}-\d{2}$/.test(String(l.data_validade || '').trim())
-          )
-          .forEach((letter) => {
-            const validade = String(letter.data_validade).trim();
-            const ev = evaluateCndSemaphore(validade, 15);
-            const matchedUnit = letter.unit_id
-              ? units.find((u) => u.id === letter.unit_id)
-              : undefined;
-            nextItems.push({
-              id: `inst-let-${inst.id}-${letter.id}`,
-              kind: 'proposta',
-              level: ev.level,
-              daysRemaining: ev.daysRemaining,
-              dateIso: validade,
-              title: `${letter.tipo_documento || 'Ofício'} ${letter.numero_ano || ''}`.trim(),
-              subtitle: [
-                `${entityTag}: ${inst.nome_fantasia}`,
-                letter.municipality_nome,
-                letter.unit_nome || matchedUnit?.unidade.nome,
-                letter.assunto,
-              ]
-                .filter(Boolean)
-                .join(' · '),
-              unitId: letter.unit_id || undefined,
-              unitName: letter.unit_nome || matchedUnit?.unidade.nome,
-              institution: inst,
-              entityName: inst.nome_fantasia,
-              statusLabel: ev.label === 'Válida' ? 'No prazo' : ev.label,
-              hint: ev.hint,
-              valor: letter.valor_estimado ?? null,
-            });
-          });
       });
 
-      setCompanyItems(nextItems);
+      setCompanyBundles(loaded);
       if (failedCount > 0) {
         setCompanyWarning(
           `${failedCount} empresa(s) não puderam ser consultadas agora. Os demais prazos foram carregados normalmente.`
@@ -243,11 +158,109 @@ export const RadarPrazosView: React.FC<RadarPrazosViewProps> = ({
     } finally {
       setLoadingCompanies(false);
     }
-  }, [canOpenInstitutions, portalUser, units]);
+  }, [canOpenInstitutions, portalUser.uid, portalUser.role]);
 
   useEffect(() => {
     void loadCompaniesDeadlines();
   }, [loadCompaniesDeadlines]);
+
+  const companyItems = useMemo<RadarItem[]>(() => {
+    const nextItems: RadarItem[] = [];
+    companyBundles.forEach(({ inst, bundle }) => {
+      const entityTag = inst.entity_type === 'parceiro' ? 'Parceiro' : 'Instituição';
+
+      bundle.contracts.forEach((ctr) => {
+        const ev = evaluateInstitutionContractStatus(ctr);
+        const matchedUnit = ctr.unit_id
+          ? units.find((u) => u.id === ctr.unit_id)
+          : undefined;
+        nextItems.push({
+          id: `inst-ctr-${inst.id}-${ctr.id}`,
+          kind: 'contrato_empresa',
+          level: ev.level,
+          daysRemaining: ev.daysRemaining,
+          dateIso: ctr.data_fim,
+          title: ctr.numero_contrato ? `Contrato ${ctr.numero_contrato}` : ctr.objeto || 'Contrato',
+          subtitle: [
+            `${entityTag}: ${inst.nome_fantasia}`,
+            ctr.municipality_nome,
+            ctr.unit_nome || matchedUnit?.unidade.nome,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          unitId: ctr.unit_id || undefined,
+          unitName: ctr.unit_nome || matchedUnit?.unidade.nome,
+          institution: inst,
+          entityName: inst.nome_fantasia,
+          statusLabel: ev.status,
+          hint: ev.hint,
+          valor: ctr.valor_mensal ?? ctr.valor_global ?? null,
+        });
+      });
+
+      bundle.cnds
+        .filter((cnd) => cnd.is_current)
+        .forEach((cnd) => {
+          const ev = evaluateCndSemaphore(
+            cnd.data_vencimento,
+            cnd.dias_para_alerta || inst.cnd_alerta_dias_padrao || 30
+          );
+          nextItems.push({
+            id: `inst-cnd-${inst.id}-${cnd.id}`,
+            kind: 'cnd',
+            level: ev.level,
+            daysRemaining: ev.daysRemaining,
+            dateIso: cnd.data_vencimento,
+            title: cnd.tipo_nome,
+            subtitle: [`${entityTag}: ${inst.nome_fantasia}`, cnd.orgao_emissor]
+              .filter(Boolean)
+              .join(' · '),
+            institution: inst,
+            entityName: inst.nome_fantasia,
+            statusLabel: ev.label,
+            hint: ev.hint,
+          });
+        });
+
+      bundle.letters
+        .filter(
+          (l) =>
+            Boolean(l.data_validade) &&
+            /^\d{4}-\d{2}-\d{2}$/.test(String(l.data_validade || '').trim())
+        )
+        .forEach((letter) => {
+          const validade = String(letter.data_validade).trim();
+          const ev = evaluateCndSemaphore(validade, 15);
+          const matchedUnit = letter.unit_id
+            ? units.find((u) => u.id === letter.unit_id)
+            : undefined;
+          nextItems.push({
+            id: `inst-let-${inst.id}-${letter.id}`,
+            kind: 'proposta',
+            level: ev.level,
+            daysRemaining: ev.daysRemaining,
+            dateIso: validade,
+            title: `${letter.tipo_documento || 'Ofício'} ${letter.numero_ano || ''}`.trim(),
+            subtitle: [
+              `${entityTag}: ${inst.nome_fantasia}`,
+              letter.municipality_nome,
+              letter.unit_nome || matchedUnit?.unidade.nome,
+              letter.assunto,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            unitId: letter.unit_id || undefined,
+            unitName: letter.unit_nome || matchedUnit?.unidade.nome,
+            institution: inst,
+            entityName: inst.nome_fantasia,
+            statusLabel: ev.label === 'Válida' ? 'No prazo' : ev.label,
+            hint: ev.hint,
+            valor: letter.valor_estimado ?? null,
+          });
+        });
+    });
+    return nextItems;
+  }, [companyBundles, units]);
 
   const unitItems = useMemo<RadarItem[]>(() => {
     const items: RadarItem[] = [];

@@ -564,6 +564,39 @@ export default function App() {
     [enforceActiveSessionOrLogout]
   );
 
+  const handleClearPendingInstitutionId = useCallback(() => {
+    setPendingInstitutionId(null);
+  }, []);
+
+  const handleClearPendingAdminEditUnitId = useCallback(() => {
+    setPendingAdminEditUnitId(null);
+  }, []);
+
+  const handleInstitutionsListLoaded = useCallback((list: Institution[]) => {
+    setAuthorizedInstitutions((prev) => [
+      ...prev.filter((i) => i.entity_type === 'parceiro'),
+      ...list,
+    ]);
+  }, []);
+
+  const handlePartnersListLoaded = useCallback((list: Institution[]) => {
+    setAuthorizedInstitutions((prev) => [
+      ...prev.filter((i) => i.entity_type !== 'parceiro'),
+      ...list,
+    ]);
+  }, []);
+
+  const handleOpenUnitFromModule = useCallback((unitId: string) => {
+    setSelectedUnitId(unitId);
+    setAdminUnitId(unitId);
+    updateUrlUnitParam(unitId);
+    setActiveView('portal');
+  }, []);
+
+  const handleRegisterPdfBuilder = useCallback((builder: () => PdfReportPayload) => {
+    pdfBuilderRef.current = builder;
+  }, []);
+
   const handleAuditAction = useCallback(
     (
       eventType: AuditEventType,
@@ -1381,19 +1414,10 @@ export default function App() {
               portalUser={portalUser}
               units={store.units}
               initialInstitutionId={pendingInstitutionId}
-              onClearInitialInstitutionId={() => setPendingInstitutionId(null)}
-              onInstitutionsLoaded={(list) => {
-                setAuthorizedInstitutions((prev) => [
-                  ...prev.filter((i) => i.entity_type === 'parceiro'),
-                  ...list,
-                ]);
-              }}
+              onClearInitialInstitutionId={handleClearPendingInstitutionId}
+              onInstitutionsLoaded={handleInstitutionsListLoaded}
               onLinkUnitInstitution={handleLinkUnitInstitution}
-              onOpenUnit={(unitId) => {
-                setSelectedUnitId(unitId);
-                updateUrlUnitParam(unitId);
-                setActiveView('portal');
-              }}
+              onOpenUnit={handleOpenUnitFromModule}
               onToast={showToast}
             />
           ) : activeView === 'partners' && canOpenInstitutions ? (
@@ -1403,18 +1427,9 @@ export default function App() {
               portalUser={portalUser}
               units={store.units}
               initialInstitutionId={pendingInstitutionId}
-              onClearInitialInstitutionId={() => setPendingInstitutionId(null)}
-              onInstitutionsLoaded={(list) => {
-                setAuthorizedInstitutions((prev) => [
-                  ...prev.filter((i) => i.entity_type !== 'parceiro'),
-                  ...list,
-                ]);
-              }}
-              onOpenUnit={(unitId) => {
-                setSelectedUnitId(unitId);
-                updateUrlUnitParam(unitId);
-                setActiveView('portal');
-              }}
+              onClearInitialInstitutionId={handleClearPendingInstitutionId}
+              onInstitutionsLoaded={handlePartnersListLoaded}
+              onOpenUnit={handleOpenUnitFromModule}
               onToast={showToast}
             />
           ) : activeView === 'master_access' && canOpenMasterAccess ? (
@@ -1436,7 +1451,7 @@ export default function App() {
               units={adminPermittedUnits.length > 0 ? adminPermittedUnits : [activeAdminUnit]}
               initialTab={adminInitialTab}
               initialEditUnitId={pendingAdminEditUnitId}
-              onClearInitialEditUnitId={() => setPendingAdminEditUnitId(null)}
+              onClearInitialEditUnitId={handleClearPendingAdminEditUnitId}
               onSelectAdminUnit={(unitId) => setAdminUnitId(unitId)}
               onCreateUnit={handleCreateOrSaveOtherUnit}
               onDeleteUnit={handleDeleteUnit}
@@ -1510,9 +1525,7 @@ export default function App() {
                     }
                   : undefined
               }
-              onRegisterPdfBuilder={(builder) => {
-                pdfBuilderRef.current = builder;
-              }}
+              onRegisterPdfBuilder={handleRegisterPdfBuilder}
             />
           ) : (
             <UnitSelectorView

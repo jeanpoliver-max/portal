@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Briefcase,
@@ -111,6 +111,15 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   const canCreateInstitution =
     portalUser.role === 'master_admin' || globalPerms.can_manage_institutions;
 
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const onInstitutionsLoadedRef = useRef(onInstitutionsLoaded);
+  onInstitutionsLoadedRef.current = onInstitutionsLoaded;
+  const onClearInitialInstitutionIdRef = useRef(onClearInitialInstitutionId);
+  onClearInitialInstitutionIdRef.current = onClearInitialInstitutionId;
+  const portalUserRef = useRef(portalUser);
+  portalUserRef.current = portalUser;
+
   useEffect(() => {
     setSelectedInstId(null);
     setSearch('');
@@ -120,14 +129,14 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
   const loadInstitutions = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await listAuthorizedInstitutions(portalUser);
+      const data = await listAuthorizedInstitutions(portalUserRef.current);
       const scoped = data.filter((item) =>
         isPartner ? item.entity_type === 'parceiro' : item.entity_type !== 'parceiro'
       );
       setInstitutions(scoped);
-      onInstitutionsLoaded?.(scoped);
+      onInstitutionsLoadedRef.current?.(scoped);
     } catch {
-      onToast(
+      onToastRef.current(
         isPartner
           ? 'Não foi possível carregar os clientes e parceiros autorizados.'
           : 'Não foi possível carregar as instituições autorizadas.'
@@ -135,7 +144,7 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isPartner, onInstitutionsLoaded, onToast, portalUser]);
+  }, [isPartner, portalUser.uid, portalUser.role]);
 
   useEffect(() => {
     void loadInstitutions();
@@ -146,9 +155,9 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
     const match = institutions.find((i) => i.id === initialInstitutionId);
     if (match) {
       setSelectedInstId(match.id);
-      onClearInitialInstitutionId?.();
     }
-  }, [initialInstitutionId, institutions, loading, onClearInitialInstitutionId]);
+    onClearInitialInstitutionIdRef.current?.();
+  }, [initialInstitutionId, institutions, loading]);
 
   const selectedInstitution = useMemo(
     () => institutions.find((i) => i.id === selectedInstId) || null,
@@ -219,13 +228,14 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
         ...form,
         entity_type: form.entity_type || entityType,
       });
-      setInstitutions((prev) => {
-        const exists = prev.some((i) => i.id === saved.id);
-        const next = exists
-          ? prev.map((i) => (i.id === saved.id ? saved : i))
-          : [...prev, saved];
-        return next.sort((a, b) => a.nome_fantasia.localeCompare(b.nome_fantasia, 'pt-BR'));
-      });
+      const exists = institutions.some((i) => i.id === saved.id);
+      const next = (
+        exists
+          ? institutions.map((i) => (i.id === saved.id ? saved : i))
+          : [...institutions, saved]
+      ).sort((a, b) => a.nome_fantasia.localeCompare(b.nome_fantasia, 'pt-BR'));
+      setInstitutions(next);
+      onInstitutionsLoadedRef.current?.(next);
       onToast(
         form.id
           ? isPartner
@@ -248,7 +258,9 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
     setSaving(true);
     try {
       const updated = await toggleInstitutionStatus(portalUser, confirmToggle);
-      setInstitutions((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      const next = institutions.map((i) => (i.id === updated.id ? updated : i));
+      setInstitutions(next);
+      onInstitutionsLoadedRef.current?.(next);
       onToast(
         updated.status === 'inativo'
           ? `${updated.nome_fantasia} inativado(a).`
@@ -267,7 +279,9 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
     setSaving(true);
     try {
       await deleteInstitutionRecord(portalUser, confirmDelete);
-      setInstitutions((prev) => prev.filter((i) => i.id !== confirmDelete.id));
+      const next = institutions.filter((i) => i.id !== confirmDelete.id);
+      setInstitutions(next);
+      onInstitutionsLoadedRef.current?.(next);
       if (selectedInstId === confirmDelete.id) setSelectedInstId(null);
       onToast(`${confirmDelete.nome_fantasia} excluído(a).`);
       setConfirmDelete(null);
@@ -305,9 +319,11 @@ export const InstitutionsModule: React.FC<InstitutionsModuleProps> = ({
         onOpenUnit={onOpenUnit}
         onBack={() => setSelectedInstId(null)}
         onToast={onToast}
-        onInstitutionUpdated={(updated) =>
-          setInstitutions((prev) => prev.map((i) => (i.id === updated.id ? updated : i)))
-        }
+        onInstitutionUpdated={(updated) => {
+          const next = institutions.map((i) => (i.id === updated.id ? updated : i));
+          setInstitutions(next);
+          onInstitutionsLoadedRef.current?.(next);
+        }}
       />
     );
   }

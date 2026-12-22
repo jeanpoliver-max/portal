@@ -266,12 +266,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [unitVigenciaObs, setUnitVigenciaObs] = useState('');
   const [confirmDeleteUnitId, setConfirmDeleteUnitId] = useState<string | null>(null);
 
+  const institutionsLoadedRef = useRef(false);
+  const onClearInitialEditUnitIdRef = useRef(onClearInitialEditUnitId);
+  onClearInitialEditUnitIdRef.current = onClearInitialEditUnitId;
+
   React.useEffect(() => {
     if (activeTab !== 'unidades' && activeTab !== 'contratos') return;
+    if (institutionsLoadedRef.current) return;
     let cancelled = false;
     listAuthorizedInstitutions(portalUser)
       .then((list) => {
         if (!cancelled) {
+          institutionsLoadedRef.current = true;
           setRegisteredInstitutions(list.filter((i) => i.entity_type !== 'parceiro'));
           setRegisteredPartners(list.filter((i) => i.entity_type === 'parceiro'));
         }
@@ -315,8 +321,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     );
     setUnitVigenciaStatus(target.unidade.vigencia_status || 'ativo');
     setUnitVigenciaObs(target.unidade.vigencia_observacao || '');
-    onClearInitialEditUnitId?.();
-  }, [initialEditUnitId, onClearInitialEditUnitId, units]);
+    onClearInitialEditUnitIdRef.current?.();
+  }, [initialEditUnitId, units]);
 
   // --- Form 1: Indicadores de Meta (apenas variáveis primárias) ---
   const [indEditId, setIndEditId] = useState<string | null>(null);

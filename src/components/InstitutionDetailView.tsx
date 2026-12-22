@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Briefcase,
@@ -113,6 +113,9 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
     [portalUser, institution.id]
   );
 
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+
   const loadData = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
@@ -120,7 +123,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
       setBundle(data);
     } catch (err) {
       console.error('Erro ao carregar dados da instituição/parceiro:', err);
-      onToast(
+      onToastRef.current(
         err instanceof Error && err.message
           ? `Não foi possível carregar os registros: ${err.message}`
           : 'Não foi possível carregar os registros desta instituição.'
@@ -128,7 +131,7 @@ export const InstitutionDetailView: React.FC<InstitutionDetailViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [institution.id, onToast]);
+  }, [institution.id]);
 
   useEffect(() => {
     void loadData();
