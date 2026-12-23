@@ -47,6 +47,7 @@ import { listAuthorizedInstitutions } from './services/institutions';
 import {
   ROLE_LABELS,
   acceptLgpdTerms,
+  canUserAccessActivityReports,
   canUserAccessInstitutions,
   canUserOpenAdminArea,
   clearMustChangePasswordFlag,
@@ -503,6 +504,17 @@ export default function App() {
   const canOpenInstitutions = Boolean(
     portalUser && canUserAccessInstitutions(portalUser)
   );
+
+  const canAccessActivityReports = useMemo(
+    () => canUserAccessActivityReports(portalUser, activePublicUnit?.id),
+    [portalUser, activePublicUnit?.id]
+  );
+
+  useEffect(() => {
+    if (activeTopic === 'relatorio_atividades' && !canAccessActivityReports) {
+      setActiveTopic('resumo_executivo');
+    }
+  }, [activeTopic, canAccessActivityReports]);
 
   useEffect(() => {
     if (!portalUser || !canOpenInstitutions || !hasAcceptedCurrentLgpd) {
@@ -1089,8 +1101,13 @@ export default function App() {
     );
   }
 
+  const effectiveActiveTopic: PublicTopicId =
+    activeTopic === 'relatorio_atividades' && !canAccessActivityReports
+      ? 'resumo_executivo'
+      : activeTopic;
+
   const activeTopicMeta =
-    PUBLIC_TOPICS.find((t) => t.id === activeTopic) ?? PUBLIC_TOPICS[0];
+    PUBLIC_TOPICS.find((t) => t.id === effectiveActiveTopic) ?? PUBLIC_TOPICS[0];
 
   const showUnitDashboardSidebar =
     activeView === 'portal' && selectedUnitId !== null && Boolean(activePublicUnit);
@@ -1185,9 +1202,11 @@ export default function App() {
           </div>
 
           <nav aria-label="Tópicos do Painel" className="space-y-1 p-3">
-            {PUBLIC_TOPICS.map((topic) => {
+            {PUBLIC_TOPICS.filter(
+              (topic) => topic.id !== 'relatorio_atividades' || canAccessActivityReports
+            ).map((topic) => {
               const Icon = TOPIC_ICONS[topic.id];
-              const isActive = activeView === 'portal' && activeTopic === topic.id;
+              const isActive = activeView === 'portal' && effectiveActiveTopic === topic.id;
               return (
                 <button
                   key={topic.id}
@@ -1306,14 +1325,16 @@ export default function App() {
 
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar (Clean 3-zone header with Hêmera blue tonal identity per module) */}
-        <header className={`sticky top-0 z-30 flex h-14 items-center justify-between gap-4 ${headerAccentBorder} bg-white/95 backdrop-blur-xs px-4 sm:px-6 lg:px-8`}>
-          <div className="flex min-w-0 items-center gap-3">
+        {/* Top Bar (Responsive header with Hêmera blue tonal identity per module — zero overlap) */}
+        <header
+          className={`sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 ${headerAccentBorder} bg-white/95 backdrop-blur-xs px-4 sm:px-6 lg:px-6`}
+        >
+          <div className="flex min-w-0 shrink-0 items-center gap-2.5">
             {showUnitDashboardSidebar && (
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer"
                 aria-label="Abrir navegação"
               >
                 <Menu className="h-4 w-4" />
@@ -1325,12 +1346,21 @@ export default function App() {
                 onClick={handleBackToUnitSelector}
                 className="font-display font-bold text-slate-900 whitespace-nowrap shrink-0 hover:text-[#00609e] cursor-pointer"
               >
-                Hemera Gestão
+                Hêmera Gestão
               </button>
-              <span aria-hidden="true" className="text-slate-300">
+              <span
+                aria-hidden="true"
+                className={`text-slate-300 ${showUnitDashboardSidebar ? 'hidden 2xl:inline' : 'hidden sm:inline'}`}
+              >
                 /
               </span>
-              <span className={`truncate font-semibold ${activeBreadcrumbAccent}`}>
+              <span
+                className={`truncate font-semibold ${activeBreadcrumbAccent} ${
+                  showUnitDashboardSidebar
+                    ? 'hidden max-w-[220px] 2xl:inline'
+                    : 'hidden max-w-[240px] sm:inline xl:max-w-[320px]'
+                }`}
+              >
                 {activeView === 'institutions'
                   ? 'Instituições'
                   : activeView === 'partners'
@@ -1350,18 +1380,18 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={handleBackToUnitSelector}
-              className={`hidden h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer sm:inline-flex ${
+              className={`hidden h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer sm:inline-flex ${
                 activeView === 'portal'
                   ? 'bg-[#00609e] text-white shadow-xs'
                   : 'border border-[#00609e]/30 bg-[#e6f2fb] text-[#00609e] hover:bg-[#d5eaf8]'
               }`}
               title="Unidades, Projetos e Prospects"
             >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
+              <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
               Unidades
             </button>
 
@@ -1372,14 +1402,14 @@ export default function App() {
                 setActiveView(activeView === 'radar' ? 'portal' : 'radar');
                 setMobileNavOpen(false);
               }}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'radar'
                   ? 'bg-[#0277bd] text-white shadow-xs'
                   : 'border border-[#0277bd]/30 bg-[#e0f3fe] text-[#0277bd] hover:bg-[#cae9fc]'
               }`}
               title="Visão consolidada de vencimentos e prazos"
             >
-              <CalendarClock className="h-3.5 w-3.5" />
+              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Radar de Prazos</span>
             </button>
 
@@ -1392,13 +1422,13 @@ export default function App() {
                     setActiveView(activeView === 'institutions' ? 'portal' : 'institutions');
                     setMobileNavOpen(false);
                   }}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeView === 'institutions'
                       ? 'bg-[#1d4ed8] text-white shadow-xs'
                       : 'border border-[#1d4ed8]/30 bg-[#e0ecff] text-[#1d4ed8] hover:bg-[#cfe0fe]'
                   }`}
                 >
-                  <Building2 className="h-3.5 w-3.5" />
+                  <Building2 className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">Instituições</span>
                 </button>
                 <button
@@ -1408,13 +1438,13 @@ export default function App() {
                     setActiveView(activeView === 'partners' ? 'portal' : 'partners');
                     setMobileNavOpen(false);
                   }}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeView === 'partners'
                       ? 'bg-[#0e7490] text-white shadow-xs'
                       : 'border border-[#0e7490]/35 bg-[#d5f3f7] text-[#0e7490] hover:bg-[#bdeaf0]'
                   }`}
                 >
-                  <Briefcase className="h-3.5 w-3.5" />
+                  <Briefcase className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">Clientes e Parceiros</span>
                 </button>
               </>
@@ -1425,24 +1455,30 @@ export default function App() {
                 type="button"
                 onClick={() =>
                   handleOpenAdmin(
-                    activeTopic === 'contratos' ? 'contratos' : 'indicadores_meta'
+                    effectiveActiveTopic === 'contratos' ? 'contratos' : 'indicadores_meta'
                   )
                 }
-                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'admin'
                     ? 'bg-[#1e3a8a] text-white shadow-xs'
                     : 'border border-[#1e3a8a]/30 bg-[#e0e7f6] text-[#1e3a8a] hover:bg-[#cdd8f0]'
                 }`}
+                title="Operação / Lançamentos"
               >
                 {activeView === 'admin' ? (
                   <>
-                    <LayoutDashboard className="h-3.5 w-3.5" />
+                    <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
                     Operação (Ativa)
                   </>
                 ) : (
                   <>
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Operação / Lançamentos
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Operação
+                      <span className={showUnitDashboardSidebar ? 'hidden 2xl:inline' : 'hidden xl:inline'}>
+                        {' '}/ Lançamentos
+                      </span>
+                    </span>
                   </>
                 )}
               </button>
@@ -1459,16 +1495,16 @@ export default function App() {
                     setActiveView('master_access');
                   }
                 }}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'master_access'
                     ? 'bg-[#0a2540] text-white shadow-xs'
                     : 'border border-[#0a2540]/30 bg-[#dce5ef] text-[#0a2540] hover:bg-[#cbd7e6]'
                 }`}
               >
                 {portalUser.role === 'master_admin' ? (
-                  <KeyRound className="h-3.5 w-3.5" />
+                  <KeyRound className="h-3.5 w-3.5 shrink-0" />
                 ) : (
-                  <Users className="h-3.5 w-3.5" />
+                  <Users className="h-3.5 w-3.5 shrink-0" />
                 )}
                 <span className="hidden md:inline">
                   {portalUser.role === 'master_admin' ? 'Cadastro Master' : 'Delegar Acessos'}
@@ -1476,8 +1512,12 @@ export default function App() {
               </button>
             )}
 
-            <div className="hidden border-l border-slate-200 pl-2.5 text-right xl:block">
-              <p className="max-w-[140px] truncate text-xs font-semibold text-slate-900">
+            <div
+              className={`border-l border-slate-200 pl-2.5 text-right ${
+                showUnitDashboardSidebar ? 'hidden 2xl:block' : 'hidden xl:block'
+              }`}
+            >
+              <p className="max-w-[130px] truncate text-xs font-semibold text-slate-900">
                 {portalUser.nome}
               </p>
               <p className="text-[10px] text-slate-500">{ROLE_LABELS[portalUser.role]}</p>
@@ -1486,10 +1526,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
               title="Sair do portal"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Sair</span>
             </button>
           </div>
@@ -1498,7 +1538,7 @@ export default function App() {
         {/* Public Filter Bar (only when viewing a selected unit indicator topic) */}
         {showUnitDashboardSidebar &&
           activePublicUnit &&
-          activeTopic !== 'relatorio_atividades' && (
+          effectiveActiveTopic !== 'relatorio_atividades' && (
           <FilterBar
             filters={filters}
             availableYears={availableYears}
@@ -1523,7 +1563,14 @@ export default function App() {
                 setSelectedUnitId(unitId);
                 setAdminUnitId(unitId);
                 updateUrlUnitParam(unitId);
-                if (topic) setActiveTopic(topic);
+                if (topic) {
+                  setActiveTopic(
+                    topic === 'relatorio_atividades' &&
+                      !canUserAccessActivityReports(portalUser, unitId)
+                      ? 'resumo_executivo'
+                      : topic
+                  );
+                }
                 setActiveView('portal');
               }}
               onEditUnit={handleEditUnitDirect}
@@ -1593,7 +1640,7 @@ export default function App() {
           ) : selectedUnitId && activePublicUnit ? (
             <PublicDashboard
               db={activePublicUnit}
-              activeTopic={activeTopic}
+              activeTopic={effectiveActiveTopic}
               filters={filters}
               portalUser={portalUser}
               unitPermissions={activePublicPermissions}

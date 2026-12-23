@@ -568,6 +568,11 @@ service cloud.firestore {
         || hasInstitutionPerm(instId, 'can_upload');
     }
 
+    function canAccessUnitActivityReports(unitId) {
+      return isMasterAdmin()
+        || (hasUnitPerm(unitId, 'can_view') && hasUnitPerm(unitId, 'can_create_edit_goals'));
+    }
+
     function canDeleteUnitScoped(instId, unitId) {
       return isMasterAdmin()
         || hasUnitPerm(unitId, 'can_delete')
@@ -1830,13 +1835,13 @@ service cloud.firestore {
 
       match /units/{unitId}/activity_reports/{reportId} {
         allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
-          && canReadUnitScoped(institutionId, unitId);
+          && canAccessUnitActivityReports(unitId);
         allow list: if isValidId(institutionId) && isValidId(unitId)
-          && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId)
+          && (isMasterAdmin() || (canAccessUnitActivityReports(unitId)
             && existing().institution_id == institutionId
             && existing().unit_id == unitId));
         allow create: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
-          && canEditUnitReport(institutionId, unitId)
+          && canAccessUnitActivityReports(unitId)
           && incoming().keys().hasAll([
             'id', 'institution_id', 'unit_id', 'unit_nome', 'gestora_nome', 'municipio',
             'competencia', 'titulo', 'responsavel_tecnico', 'resumo_executivo',
@@ -1856,7 +1861,7 @@ service cloud.firestore {
           && incoming().created_at == request.time
           && incoming().updated_at == request.time;
         allow update: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
-          && canEditUnitReport(institutionId, unitId)
+          && canAccessUnitActivityReports(unitId)
           && isValidActivityReport(incoming(), reportId, institutionId, unitId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'unit_nome', 'gestora_nome', 'municipio', 'competencia', 'titulo',
@@ -1871,32 +1876,33 @@ service cloud.firestore {
           && incoming().created_by_uid == existing().created_by_uid
           && incoming().updated_at == request.time;
         allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId)
+          && canAccessUnitActivityReports(unitId)
           && canDeleteUnitScoped(institutionId, unitId);
 
         match /attachments/{attId}/partes/{parteId} {
           allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
-            && canReadUnitScoped(institutionId, unitId);
+            && canAccessUnitActivityReports(unitId);
           allow list: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId)
-            && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId) && existing().ordem is int));
+            && (isMasterAdmin() || (canAccessUnitActivityReports(unitId) && existing().ordem is int));
           allow create, update: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
             && isValidInstitutionFilePart(incoming(), parteId)
-            && canEditUnitReport(institutionId, unitId)
+            && canAccessUnitActivityReports(unitId)
             && incoming().createdBy == request.auth.uid
             && incoming().createdAt == request.time;
           allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
-            && (canDeleteUnitScoped(institutionId, unitId) || canEditUnitReport(institutionId, unitId));
+            && canAccessUnitActivityReports(unitId);
         }
       }
 
       match /units/{unitId}/reimbursement_requests/{requestId} {
         allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
-          && canReadUnitScoped(institutionId, unitId);
+          && canAccessUnitActivityReports(unitId);
         allow list: if isValidId(institutionId) && isValidId(unitId)
-          && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId)
+          && (isMasterAdmin() || (canAccessUnitActivityReports(unitId)
             && existing().institution_id == institutionId
             && existing().unit_id == unitId));
         allow create: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
-          && canEditUnitReport(institutionId, unitId)
+          && canAccessUnitActivityReports(unitId)
           && incoming().keys().hasAll([
             'id', 'institution_id', 'unit_id', 'unit_nome', 'destinatario_instituicao',
             'numero_sequencial', 'numero_formatado', 'competencia', 'data_emissao',
@@ -1917,7 +1923,7 @@ service cloud.firestore {
           && incoming().created_at == request.time
           && incoming().updated_at == request.time;
         allow update: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
-          && canEditUnitReport(institutionId, unitId)
+          && canAccessUnitActivityReports(unitId)
           && isValidReimbursementRequest(incoming(), requestId, institutionId, unitId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'unit_nome', 'destinatario_instituicao', 'numero_sequencial', 'numero_formatado',
@@ -1933,6 +1939,7 @@ service cloud.firestore {
           && incoming().created_by_uid == existing().created_by_uid
           && incoming().updated_at == request.time;
         allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
+          && canAccessUnitActivityReports(unitId)
           && canDeleteUnitScoped(institutionId, unitId);
       }
     }

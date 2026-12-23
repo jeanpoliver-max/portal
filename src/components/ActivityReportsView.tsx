@@ -111,14 +111,10 @@ export const ActivityReportsView: React.FC<ActivityReportsViewProps> = ({
   );
 
   const isMaster = portalUser?.role === 'master_admin';
-  const canEditReports = Boolean(
-    isMaster ||
-      unitPermissions.can_create_edit_goals ||
-      unitPermissions.can_manage_contracts ||
-      unitPermissions.can_upload ||
-      instPerms.can_manage_documents ||
-      instPerms.can_upload
+  const hasActivityReportAccess = Boolean(
+    isMaster || (unitPermissions.can_view && unitPermissions.can_create_edit_goals)
   );
+  const canEditReports = hasActivityReportAccess;
   const canEditExpenses = Boolean(
     isMaster ||
       unitPermissions.can_manage_contracts ||

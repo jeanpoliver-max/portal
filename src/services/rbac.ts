@@ -294,6 +294,17 @@ export function canUserOpenAdminArea(
   );
 }
 
+export function canUserAccessActivityReports(
+  user: PortalUser | null | undefined,
+  unitId?: string | null
+): boolean {
+  if (!user || !isPortalUserActiveAndValid(user)) return false;
+  if (user.role === 'master_admin') return true;
+  if (!unitId) return false;
+  const f = getEffectiveUnitPermissions(user, unitId);
+  return Boolean(f.can_view && f.can_create_edit_goals);
+}
+
 export function canUserAccessInstitutions(user: PortalUser | null | undefined): boolean {
   if (!user || !isPortalUserActiveAndValid(user)) return false;
   if (user.role === 'master_admin') return true;

@@ -12,6 +12,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import { canUserAccessActivityReports } from '../services/rbac';
 import {
   ChartType,
   ContratoUnidade,
@@ -1288,9 +1289,22 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   };
 
   if (activeTopic === 'relatorio_atividades') {
+    const canAccessReports = canUserAccessActivityReports(portalUser, db.id);
+    if (!canAccessReports) {
+      return (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
+          <p className="font-display text-base font-bold text-slate-900">
+            Acesso restrito ao Relatório de Atividades
+          </p>
+          <p className="mt-1.5 text-sm text-slate-600">
+            Este módulo só pode ser acessado por usuários com permissão para visualizar, criar e editar nesta unidade.
+          </p>
+        </div>
+      );
+    }
     const resolvedUnitPerms: UnitPermissionFlags = unitPermissions ?? {
       can_view: true,
-      can_create_edit_goals: false,
+      can_create_edit_goals: true,
       can_manage_contracts: false,
       can_download: canDownload,
       can_upload: false,
