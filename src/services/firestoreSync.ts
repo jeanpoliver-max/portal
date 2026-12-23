@@ -361,10 +361,36 @@ function sanitizeUnitPayload(unitDb: DashboardUnitDatabase, uid: string, isCreat
     }
   }
 
+  const validChartTypes = new Set([
+    'bar_vertical',
+    'bar_horizontal',
+    'line_target',
+    'pie_donut',
+    'area',
+    'kpi_progress',
+    'table',
+  ]);
+  const pickChartType = (
+    key: keyof typeof SEED_DATABASE.chart_preferences
+  ) => {
+    const candidate = unitDb.chart_preferences?.[key];
+    return candidate && validChartTypes.has(candidate)
+      ? candidate
+      : SEED_DATABASE.chart_preferences[key];
+  };
+
   const payload: Record<string, unknown> = {
     unidade: unidadeMeta,
     meta_ouvidoria_pct: Math.min(100, Math.max(1, Number(unitDb.meta_ouvidoria_pct) || 80)),
-    chart_preferences: { ...SEED_DATABASE.chart_preferences, ...unitDb.chart_preferences },
+    chart_preferences: {
+      resumo_executivo: pickChartType('resumo_executivo'),
+      visao_mensal: pickChartType('visao_mensal'),
+      producao_assistencial: pickChartType('producao_assistencial'),
+      servicos_agenda: pickChartType('servicos_agenda'),
+      producao_medica: pickChartType('producao_medica'),
+      ouvidoria: pickChartType('ouvidoria'),
+      educacao_permanente: pickChartType('educacao_permanente'),
+    },
     analises_gestao: {
       resumo_executivo: clampStr(analises.resumo_executivo, 3000),
       visao_mensal: clampStr(analises.visao_mensal, 3000),
@@ -738,10 +764,25 @@ async function buildPublishSubcollectionOps(
 export function describeFirestoreSyncError(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
   let inner = raw;
+  let opDetail = '';
+  let pathDetail = '';
+  let emailDetail = '';
   try {
-    const parsed = JSON.parse(raw) as { error?: string };
+    const parsed = JSON.parse(raw) as {
+      error?: string;
+      operationType?: string;
+      path?: string | null;
+      authInfo?: { email?: string | null; emailVerified?: boolean | null };
+    };
     if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
       inner = parsed.error;
+    }
+    if (parsed?.operationType) opDetail = parsed.operationType;
+    if (parsed?.path) pathDetail = parsed.path;
+    if (parsed?.authInfo?.email) {
+      emailDetail = `${parsed.authInfo.email}${
+        parsed.authInfo.emailVerified === false ? ' (e-mail não verificado)' : ''
+      }`;
     }
   } catch {
     // raw já é mensagem simples
@@ -751,7 +792,12 @@ export function describeFirestoreSyncError(error: unknown, fallback: string): st
     return 'Limite diário do Firestore atingido. Tente novamente mais tarde.';
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient permissions')) {
-    return 'Gravação bloqueada pelas regras de segurança do servidor para o seu usuário. Verifique se está logado como Master Admin com e-mail verificado.';
+    const metaParts = [
+      opDetail && pathDetail ? `${opDetail} em ${pathDetail}` : pathDetail || opDetail,
+      emailDetail ? `conta: ${emailDetail}` : '',
+    ].filter(Boolean);
+    const suffix = metaParts.length > 0 ? ` [${metaParts.join(' · ')}]` : '';
+    return `Gravação bloqueada pelas regras de segurança do servidor para o seu usuário${suffix}. Verifique se está logado como Master Admin com e-mail verificado.`;
   }
   if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
     return 'Sem conexão estável com o servidor Firestore. Verifique a internet e tente salvar novamente.';

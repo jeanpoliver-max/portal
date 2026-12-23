@@ -754,11 +754,7 @@ export default function App() {
 
       setIsSyncingCloud(true);
       try {
-        if (!cloudInitialized && portalUser.role === 'master_admin') {
-          await publishAllUnitsToCloud(nextUnits, authUser.uid);
-        } else {
-          await syncUnitDiffToCloud(prevUnit, unitObj, authUser.uid, cloudInitialized, portalUser);
-        }
+        await syncUnitDiffToCloud(prevUnit, unitObj, authUser.uid, true, portalUser);
 
         const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
         setStore(nextStore);
