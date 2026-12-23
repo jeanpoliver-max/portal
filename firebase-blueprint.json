@@ -1011,6 +1011,47 @@
         "updated_at": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "institution_id", "unit_id", "unit_nome", "gestora_nome", "municipio", "competencia", "titulo", "responsavel_tecnico", "resumo_executivo", "atividades", "entregas", "recomendacoes", "linked_expense_ids", "attachments", "status", "created_by_uid", "created_by_nome", "created_at", "updated_at"]
+    },
+    "UnitDocumentRecord": {
+      "title": "UnitDocumentRecord",
+      "description": "Ofícios, propostas, orçamentos, pareceres e protocolos vinculados de uma unidade/projeto com arquivos armazenados no Google Drive.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unit_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoria": { "type": "string", "enum": ["oficio", "proposta", "orcamento", "protocolo_avulso", "parecer_nota", "outro"] },
+        "numero_documento": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "data_documento": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "assunto": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "destinatario": { "type": "string", "maxLength": 200 },
+        "responsavel": { "type": "string", "maxLength": 160 },
+        "valor_referencia": { "type": "number" },
+        "status": { "type": "string", "enum": ["rascunho", "emitido", "protocolado", "respondido", "arquivado"] },
+        "observacoes": { "type": "string", "maxLength": 2000 },
+        "drive_folder_id": { "type": "string", "maxLength": 200 },
+        "drive_folder_url": { "type": "string", "maxLength": 500, "pattern": "^https://(drive|docs)\\.google\\.com/.*$" },
+        "arquivo_drive_id": { "type": "string", "maxLength": 200 },
+        "arquivo_nome": { "type": "string", "maxLength": 260 },
+        "arquivo_mime": { "type": "string", "maxLength": 120 },
+        "arquivo_tamanho": { "type": "integer" },
+        "arquivo_web_view_link": { "type": "string", "maxLength": 500, "pattern": "^https://(drive|docs)\\.google\\.com/.*$" },
+        "arquivo_compartilhado_link": { "type": "boolean" },
+        "protocolo_numero": { "type": "string", "maxLength": 80 },
+        "protocolo_data": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "protocolo_orgao_local": { "type": "string", "maxLength": 200 },
+        "protocolo_recebido_por": { "type": "string", "maxLength": 160 },
+        "protocolo_drive_id": { "type": "string", "maxLength": 200 },
+        "protocolo_arquivo_nome": { "type": "string", "maxLength": 260 },
+        "protocolo_arquivo_mime": { "type": "string", "maxLength": 120 },
+        "protocolo_arquivo_tamanho": { "type": "integer" },
+        "protocolo_web_view_link": { "type": "string", "maxLength": 500, "pattern": "^https://(drive|docs)\\.google\\.com/.*$" },
+        "publico": { "type": "boolean" },
+        "created_by_uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_by_nome": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "unit_id", "categoria", "numero_documento", "data_documento", "assunto", "destinatario", "responsavel", "status", "publico", "created_by_uid", "created_by_nome", "created_at", "updated_at"]
     }
   },
   "firestore": {
@@ -1049,6 +1090,10 @@
     "/unidades/{unidadeId}/contratos/{contratoId}/arquivo_partes/{parteId}": {
       "schema": { "$ref": "#/entities/ContratoArquivoParte" },
       "description": "Partes do documento anexado ao contrato."
+    },
+    "/unidades/{unidadeId}/oficios_protocolos/{docId}": {
+      "schema": { "$ref": "#/entities/UnitDocumentRecord" },
+      "description": "Ofícios, propostas, orçamentos e protocolos vinculados da unidade/projeto com anexos arquivados no Google Drive."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

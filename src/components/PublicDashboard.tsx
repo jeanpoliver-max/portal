@@ -61,6 +61,10 @@ const ActivityReportsView = lazy(() =>
   import('./ActivityReportsView').then((m) => ({ default: m.ActivityReportsView }))
 );
 
+const UnitDocumentsView = lazy(() =>
+  import('./UnitDocumentsView').then((m) => ({ default: m.UnitDocumentsView }))
+);
+
 export interface PublicTopicMeta {
   id: PublicTopicId;
   label: string;
@@ -125,6 +129,13 @@ export const PUBLIC_TOPICS: PublicTopicMeta[] = [
       'Controle de contratos terceirizados, marcadores automáticos de vencimento (20d/10d), anexos e histórico de renovação.',
   },
   {
+    id: 'oficios_protocolos',
+    label: 'Ofícios e Protocolos',
+    shortLabel: 'Ofícios',
+    subtitle:
+      'Ofícios, propostas, orçamentos e protocolos vinculados da unidade com visualização rápida e arquivos no Google Drive.',
+  },
+  {
     id: 'relatorio_atividades',
     label: 'Relatório de Atividades',
     shortLabel: 'Rel. Atividades',
@@ -141,7 +152,10 @@ interface PublicDashboardProps {
   canDownload?: boolean;
   onAuditDownload?: (targetEntity: string, targetId: string, summary: string) => void;
   onSaveChartPreference?: (
-    topic: Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'>,
+    topic: Exclude<
+      PublicTopicId,
+      'alertas_encaminhamentos' | 'contratos' | 'oficios_protocolos' | 'relatorio_atividades'
+    >,
     chartType: ChartType
   ) => void;
   portalUser?: PortalUser | null;
@@ -222,7 +236,10 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   const [chartOverrides, setChartOverrides] = useState<
     Partial<
       Record<
-        Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'>,
+        Exclude<
+          PublicTopicId,
+          'alertas_encaminhamentos' | 'contratos' | 'oficios_protocolos' | 'relatorio_atividades'
+        >,
         ChartType
       >
     >
@@ -1142,7 +1159,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   const managementAnalysisText =
     activeTopic === 'contratos'
       ? 'Monitoramento automático de vencimento contratual: marcador verde acima de 20 dias, marcador amarelo entre 11 e 20 dias antes do término e marcador vermelho com 10 dias ou menos (ou vencido). Contratos renovados mantêm vínculo permanente ao contrato mãe original.'
-      : activeTopic === 'relatorio_atividades'
+      : activeTopic === 'relatorio_atividades' || activeTopic === 'oficios_protocolos'
       ? ''
       : db.analises_gestao[activeTopic] || '';
 
@@ -1183,6 +1200,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
   const chartTopicKey =
     activeTopic !== 'alertas_encaminhamentos' &&
     activeTopic !== 'contratos' &&
+    activeTopic !== 'oficios_protocolos' &&
     activeTopic !== 'relatorio_atividades'
       ? activeTopic
       : null;
@@ -1324,6 +1342,33 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         <ActivityReportsView
           db={db}
           portalUser={portalUser}
+          unitPermissions={resolvedUnitPerms}
+          onToast={onToast}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activeTopic === 'oficios_protocolos') {
+    const resolvedUnitPerms: UnitPermissionFlags = unitPermissions ?? {
+      can_view: true,
+      can_create_edit_goals: false,
+      can_manage_contracts: false,
+      can_download: canDownload,
+      can_upload: false,
+      can_delete: false,
+    };
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-[260px] items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-600">
+            Carregando Ofícios e Protocolos...
+          </div>
+        }
+      >
+        <UnitDocumentsView
+          db={db}
+          portalUser={portalUser ?? null}
           unitPermissions={resolvedUnitPerms}
           onToast={onToast}
         />

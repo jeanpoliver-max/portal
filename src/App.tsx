@@ -17,6 +17,7 @@ import {
   MessageSquareHeart,
   RefreshCw,
   ShieldCheck,
+  Stamp,
   Stethoscope,
   UserCheck,
   Users,
@@ -109,6 +110,7 @@ const TOPIC_ICONS: Record<PublicTopicId, React.ComponentType<{ className?: strin
   educacao_permanente: GraduationCap,
   alertas_encaminhamentos: AlertOctagon,
   contratos: FileText,
+  oficios_protocolos: Stamp,
   relatorio_atividades: ClipboardList,
 };
 
@@ -1561,7 +1563,8 @@ export default function App() {
         {/* Public Filter Bar (only when viewing a selected unit indicator topic) */}
         {showUnitDashboardSidebar &&
           activePublicUnit &&
-          effectiveActiveTopic !== 'relatorio_atividades' && (
+          effectiveActiveTopic !== 'relatorio_atividades' &&
+          effectiveActiveTopic !== 'oficios_protocolos' && (
           <FilterBar
             filters={filters}
             availableYears={availableYears}

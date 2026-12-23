@@ -151,7 +151,10 @@ const CHART_OPTIONS: { value: ChartType; label: string }[] = [
 ];
 
 const MODULE_LABELS: Record<
-  Exclude<PublicTopicId, 'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'>,
+  Exclude<
+    PublicTopicId,
+    'alertas_encaminhamentos' | 'contratos' | 'oficios_protocolos' | 'relatorio_atividades'
+  >,
   string
 > = {
   resumo_executivo: 'Resumo Executivo',
@@ -5255,7 +5258,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               {(
                 Object.keys(MODULE_LABELS) as Exclude<
                   PublicTopicId,
-                  'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'
+                  'alertas_encaminhamentos' | 'contratos' | 'oficios_protocolos' | 'relatorio_atividades'
                 >[]
               ).map(
                 (modKey) => (

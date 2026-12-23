@@ -135,11 +135,12 @@ export type PublicTopicId =
   | 'educacao_permanente'
   | 'alertas_encaminhamentos'
   | 'contratos'
+  | 'oficios_protocolos'
   | 'relatorio_atividades';
 
 export type ChartTopicId = Exclude<
   PublicTopicId,
-  'alertas_encaminhamentos' | 'contratos' | 'relatorio_atividades'
+  'alertas_encaminhamentos' | 'contratos' | 'oficios_protocolos' | 'relatorio_atividades'
 >;
 
 export type ChartConfigMap = Record<ChartTopicId, ChartType>;
@@ -684,4 +685,57 @@ export interface ReimbursementRequest {
   updated_at: string;
 }
 
+// --- Ofícios, Propostas, Orçamentos e Protocolos Vinculados da Unidade (Google Drive) ---
 
+export type UnitDocumentCategory =
+  | 'oficio'
+  | 'proposta'
+  | 'orcamento'
+  | 'protocolo_avulso'
+  | 'parecer_nota'
+  | 'outro';
+
+export type UnitDocumentStatus =
+  | 'rascunho'
+  | 'emitido'
+  | 'protocolado'
+  | 'respondido'
+  | 'arquivado';
+
+export interface UnitDocumentRecord {
+  id: string;
+  unit_id: string;
+  categoria: UnitDocumentCategory;
+  numero_documento: string;
+  data_documento: string; // YYYY-MM-DD
+  assunto: string;
+  destinatario: string;
+  responsavel: string;
+  valor_referencia?: number | null;
+  status: UnitDocumentStatus;
+  observacoes?: string;
+  // Pasta e documento principal no Google Drive
+  drive_folder_id?: string | null;
+  drive_folder_url?: string | null;
+  arquivo_drive_id?: string | null;
+  arquivo_nome?: string | null;
+  arquivo_mime?: string | null;
+  arquivo_tamanho?: number | null;
+  arquivo_web_view_link?: string | null;
+  arquivo_compartilhado_link?: boolean;
+  // Protocolo vinculado ao documento principal
+  protocolo_numero?: string | null;
+  protocolo_data?: string | null; // YYYY-MM-DD
+  protocolo_orgao_local?: string | null;
+  protocolo_recebido_por?: string | null;
+  protocolo_drive_id?: string | null;
+  protocolo_arquivo_nome?: string | null;
+  protocolo_arquivo_mime?: string | null;
+  protocolo_arquivo_tamanho?: number | null;
+  protocolo_web_view_link?: string | null;
+  publico: boolean;
+  created_by_uid: string;
+  created_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}

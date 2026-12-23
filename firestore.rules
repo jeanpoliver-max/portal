@@ -923,6 +923,50 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidDriveUrl(val) {
+      return val is string
+        && val.size() <= 500
+        && (val == '' || val.matches('^https://(drive|docs)\\.google\\.com/.*$'));
+    }
+
+    function isValidUnitDocument(data, docId, unitId) {
+      return isValidId(data.id) && data.id == docId
+        && data.unit_id == unitId
+        && data.categoria is string && data.categoria.size() <= 30
+        && data.categoria in ['oficio', 'proposta', 'orcamento', 'protocolo_avulso', 'parecer_nota', 'outro']
+        && data.numero_documento is string && data.numero_documento.size() >= 1 && data.numero_documento.size() <= 60
+        && isValidDateStr(data.data_documento)
+        && data.assunto is string && data.assunto.size() >= 1 && data.assunto.size() <= 260
+        && data.destinatario is string && data.destinatario.size() <= 200
+        && data.responsavel is string && data.responsavel.size() <= 160
+        && (!('valor_referencia' in data) || data.valor_referencia == null || isNonNegNumber(data.valor_referencia))
+        && data.status is string && data.status.size() <= 25
+        && data.status in ['rascunho', 'emitido', 'protocolado', 'respondido', 'arquivado']
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 2000))
+        && (!('drive_folder_id' in data) || data.drive_folder_id == null || (data.drive_folder_id is string && data.drive_folder_id.size() <= 200))
+        && (!('drive_folder_url' in data) || data.drive_folder_url == null || isValidDriveUrl(data.drive_folder_url))
+        && (!('arquivo_drive_id' in data) || data.arquivo_drive_id == null || (data.arquivo_drive_id is string && data.arquivo_drive_id.size() <= 200))
+        && (!('arquivo_nome' in data) || data.arquivo_nome == null || (data.arquivo_nome is string && data.arquivo_nome.size() <= 260))
+        && (!('arquivo_mime' in data) || data.arquivo_mime == null || (data.arquivo_mime is string && data.arquivo_mime.size() <= 120))
+        && (!('arquivo_tamanho' in data) || data.arquivo_tamanho == null || (data.arquivo_tamanho is int && data.arquivo_tamanho >= 0 && data.arquivo_tamanho <= 104857600))
+        && (!('arquivo_web_view_link' in data) || data.arquivo_web_view_link == null || isValidDriveUrl(data.arquivo_web_view_link))
+        && (!('arquivo_compartilhado_link' in data) || data.arquivo_compartilhado_link is bool)
+        && (!('protocolo_numero' in data) || data.protocolo_numero == null || (data.protocolo_numero is string && data.protocolo_numero.size() <= 80))
+        && (!('protocolo_data' in data) || data.protocolo_data == null || data.protocolo_data == '' || isValidDateStr(data.protocolo_data))
+        && (!('protocolo_orgao_local' in data) || data.protocolo_orgao_local == null || (data.protocolo_orgao_local is string && data.protocolo_orgao_local.size() <= 200))
+        && (!('protocolo_recebido_por' in data) || data.protocolo_recebido_por == null || (data.protocolo_recebido_por is string && data.protocolo_recebido_por.size() <= 160))
+        && (!('protocolo_drive_id' in data) || data.protocolo_drive_id == null || (data.protocolo_drive_id is string && data.protocolo_drive_id.size() <= 200))
+        && (!('protocolo_arquivo_nome' in data) || data.protocolo_arquivo_nome == null || (data.protocolo_arquivo_nome is string && data.protocolo_arquivo_nome.size() <= 260))
+        && (!('protocolo_arquivo_mime' in data) || data.protocolo_arquivo_mime == null || (data.protocolo_arquivo_mime is string && data.protocolo_arquivo_mime.size() <= 120))
+        && (!('protocolo_arquivo_tamanho' in data) || data.protocolo_arquivo_tamanho == null || (data.protocolo_arquivo_tamanho is int && data.protocolo_arquivo_tamanho >= 0 && data.protocolo_arquivo_tamanho <= 104857600))
+        && (!('protocolo_web_view_link' in data) || data.protocolo_web_view_link == null || isValidDriveUrl(data.protocolo_web_view_link))
+        && data.publico is bool
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
     // 5. Estrutura Multi-Unidades (/unidades/{unidadeId} + subcoleções) - Acesso estrito RBAC
     match /unidades/{unidadeId} {
       allow get: if isValidId(unidadeId) && (isMasterAdmin() || hasUnitPerm(unidadeId, 'can_view'));
@@ -1133,6 +1177,71 @@ service cloud.firestore {
           allow update: if false;
           allow delete: if isValidId(unidadeId) && isValidId(contratoId) && isValidId(parteId) && hasUnitPerm(unidadeId, 'can_delete');
         }
+      }
+
+      match /oficios_protocolos/{docId} {
+        allow get: if isValidId(unidadeId) && isValidId(docId)
+          && (isMasterAdmin() || hasUnitPerm(unidadeId, 'can_view'));
+        allow list: if isValidId(unidadeId)
+          && (isMasterAdmin() || (
+            hasUnitPerm(unidadeId, 'can_view')
+            && existing().publico == true
+            && existing().unit_id == unidadeId
+          ));
+        allow create: if isValidId(unidadeId) && isValidId(docId)
+          && (
+            isMasterAdmin()
+            || hasUnitPerm(unidadeId, 'can_create_edit_goals')
+            || hasUnitPerm(unidadeId, 'can_upload')
+            || hasUnitPerm(unidadeId, 'can_manage_contracts')
+          )
+          && incoming().keys().hasAll([
+            'id', 'unit_id', 'categoria', 'numero_documento', 'data_documento',
+            'assunto', 'destinatario', 'responsavel', 'status', 'publico',
+            'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'unit_id', 'categoria', 'numero_documento', 'data_documento',
+            'assunto', 'destinatario', 'responsavel', 'valor_referencia', 'status', 'observacoes',
+            'drive_folder_id', 'drive_folder_url',
+            'arquivo_drive_id', 'arquivo_nome', 'arquivo_mime', 'arquivo_tamanho',
+            'arquivo_web_view_link', 'arquivo_compartilhado_link',
+            'protocolo_numero', 'protocolo_data', 'protocolo_orgao_local', 'protocolo_recebido_por',
+            'protocolo_drive_id', 'protocolo_arquivo_nome', 'protocolo_arquivo_mime',
+            'protocolo_arquivo_tamanho', 'protocolo_web_view_link',
+            'publico', 'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidUnitDocument(incoming(), docId, unidadeId)
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time
+          && parentUnitExists();
+        allow update: if isValidId(unidadeId) && isValidId(docId)
+          && (
+            isMasterAdmin()
+            || hasUnitPerm(unidadeId, 'can_create_edit_goals')
+            || hasUnitPerm(unidadeId, 'can_upload')
+            || hasUnitPerm(unidadeId, 'can_manage_contracts')
+          )
+          && isValidUnitDocument(incoming(), docId, unidadeId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'categoria', 'numero_documento', 'data_documento',
+            'assunto', 'destinatario', 'responsavel', 'valor_referencia', 'status', 'observacoes',
+            'drive_folder_id', 'drive_folder_url',
+            'arquivo_drive_id', 'arquivo_nome', 'arquivo_mime', 'arquivo_tamanho',
+            'arquivo_web_view_link', 'arquivo_compartilhado_link',
+            'protocolo_numero', 'protocolo_data', 'protocolo_orgao_local', 'protocolo_recebido_por',
+            'protocolo_drive_id', 'protocolo_arquivo_nome', 'protocolo_arquivo_mime',
+            'protocolo_arquivo_tamanho', 'protocolo_web_view_link',
+            'publico', 'updated_at'
+          ])
+          && incoming().unit_id == existing().unit_id
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().created_at == existing().created_at
+          && incoming().updated_at == request.time
+          && parentUnitExists();
+        allow delete: if isValidId(unidadeId) && isValidId(docId)
+          && (isMasterAdmin() || hasUnitPerm(unidadeId, 'can_delete'));
       }
     }
 
