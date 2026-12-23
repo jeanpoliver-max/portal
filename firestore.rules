@@ -650,7 +650,7 @@ service cloud.firestore {
         && isNonNegNumber(data.desconto)
         && isNonNegNumber(data.valor_total_despesas)
         && (!('drive_folder_id' in data) || data.drive_folder_id == null || (data.drive_folder_id is string && data.drive_folder_id.size() <= 200))
-        && (!('drive_folder_url' in data) || data.drive_folder_url == null || (data.drive_folder_url is string && data.drive_folder_url.size() <= 500))
+        && (!('drive_folder_url' in data) || data.drive_folder_url == null || (data.drive_folder_url is string && data.drive_folder_url.size() <= 500 && (data.drive_folder_url == '' || data.drive_folder_url.matches('^https://(drive|docs)\\.google\\.com/.*$'))))
         && data.drive_receipts is list && data.drive_receipts.size() <= 100
         && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 2000))
         && data.status is string && data.status.size() <= 20 && data.status in ['rascunho', 'enviado', 'aprovado', 'pago']

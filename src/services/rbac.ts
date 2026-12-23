@@ -6,6 +6,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   setDoc,
@@ -592,8 +593,8 @@ export async function listAllPortalUsersAndInvites(actor: PortalUser): Promise<{
 }> {
   if (actor.role === 'master_admin') {
     const [uSnap, iSnap] = await Promise.all([
-      getDocs(collection(db, 'portal_users')),
-      getDocs(collection(db, 'portal_invites')),
+      getDocs(query(collection(db, 'portal_users'), limit(500))),
+      getDocs(query(collection(db, 'portal_invites'), limit(500))),
     ]);
     return {
       users: uSnap.docs
@@ -608,10 +609,18 @@ export async function listAllPortalUsersAndInvites(actor: PortalUser): Promise<{
   // Gestor delegado só consulta usuários e convites não-master
   const [uSnap, iSnap] = await Promise.all([
     getDocs(
-      query(collection(db, 'portal_users'), where('role', 'in', ['delegated_manager', 'operator', 'viewer']))
+      query(
+        collection(db, 'portal_users'),
+        where('role', 'in', ['delegated_manager', 'operator', 'viewer']),
+        limit(500)
+      )
     ),
     getDocs(
-      query(collection(db, 'portal_invites'), where('role', 'in', ['delegated_manager', 'operator', 'viewer']))
+      query(
+        collection(db, 'portal_invites'),
+        where('role', 'in', ['delegated_manager', 'operator', 'viewer']),
+        limit(500)
+      )
     ),
   ]);
   return {

@@ -36,6 +36,7 @@ import {
   REIMBURSEMENT_ITEM_PRESETS,
   REIMBURSEMENT_STATUS_LABELS,
   saveReimbursementRequest,
+  toSafeDriveUrl,
 } from '../services/reimbursements';
 import {
   DashboardDatabase,
@@ -1120,9 +1121,9 @@ export const ReimbursementTab: React.FC<ReimbursementTabProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {editor.drive_folder_url && (
+              {toSafeDriveUrl(editor.drive_folder_url) && (
                 <a
-                  href={editor.drive_folder_url}
+                  href={toSafeDriveUrl(editor.drive_folder_url)!}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 text-xs font-semibold text-[#00609e] hover:bg-sky-50"
@@ -1285,15 +1286,17 @@ export const ReimbursementTab: React.FC<ReimbursementTabProps> = ({
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          <a
-                            href={rec.web_view_link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex h-7 items-center gap-1 rounded border border-sky-200 bg-sky-50 px-2 text-[11px] font-semibold text-[#00609e] hover:bg-sky-100"
-                          >
-                            Abrir no Drive
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
+                          {toSafeDriveUrl(rec.web_view_link) && (
+                            <a
+                              href={toSafeDriveUrl(rec.web_view_link)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-7 items-center gap-1 rounded border border-sky-200 bg-sky-50 px-2 text-[11px] font-semibold text-[#00609e] hover:bg-sky-100"
+                            >
+                              Abrir no Drive
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
                           {canDelete && (
                             <button
                               type="button"
@@ -1553,9 +1556,9 @@ export const ReimbursementTab: React.FC<ReimbursementTabProps> = ({
                   </span>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {req.drive_folder_url && (
+                    {toSafeDriveUrl(req.drive_folder_url) && (
                       <a
-                        href={req.drive_folder_url}
+                        href={toSafeDriveUrl(req.drive_folder_url)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 text-xs font-semibold text-[#00609e] hover:bg-sky-100"

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Briefcase,
@@ -56,7 +56,10 @@ import {
 import { downloadContractFile } from '../services/contractFiles';
 import { DEFAULT_UNIT_ID } from '../services/storage';
 import { ChartDataPoint, DynamicChart } from './DynamicChart';
-import { ActivityReportsView } from './ActivityReportsView';
+
+const ActivityReportsView = lazy(() =>
+  import('./ActivityReportsView').then((m) => ({ default: m.ActivityReportsView }))
+);
 
 export interface PublicTopicMeta {
   id: PublicTopicId;
@@ -1311,12 +1314,20 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       can_delete: false,
     };
     return (
-      <ActivityReportsView
-        db={db}
-        portalUser={portalUser}
-        unitPermissions={resolvedUnitPerms}
-        onToast={onToast}
-      />
+      <Suspense
+        fallback={
+          <div className="flex min-h-[260px] items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-600">
+            Carregando Relatório de Atividades...
+          </div>
+        }
+      >
+        <ActivityReportsView
+          db={db}
+          portalUser={portalUser}
+          unitPermissions={resolvedUnitPerms}
+          onToast={onToast}
+        />
+      </Suspense>
     );
   }
 

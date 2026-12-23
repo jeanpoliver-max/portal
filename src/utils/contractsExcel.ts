@@ -62,6 +62,11 @@ function slugSafeId(raw: string): string {
     .slice(0, 64);
 }
 
+const MAX_EXCEL_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_EXCEL_ROWS = 2000;
+const MAX_CELL_CHARS = 2000;
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function cellToString(val: unknown): string {
   if (val === null || val === undefined) return '';
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
@@ -70,7 +75,12 @@ function cellToString(val: unknown): string {
     const d = String(val.getUTCDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   }
-  return String(val).replace(/\s+/g, ' ').trim();
+  return String(val).slice(0, MAX_CELL_CHARS).replace(/\s+/g, ' ').trim();
+}
+
+function neutralizeExcelFormula(val: string): string {
+  if (!val) return '';
+  return /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
 }
 
 function parseExcelDate(
@@ -387,29 +397,46 @@ export async function parseContractsExcelFile(
   if (!['xlsx', 'xls', 'csv'].includes(ext)) {
     throw new Error('Formato inválido. Envie um arquivo .xlsx, .xls ou .csv.');
   }
+  if (file.size <= 0 || file.size > MAX_EXCEL_FILE_BYTES) {
+    throw new Error('Arquivo excede o limite de segurança de 5 MB ou está vazio.');
+  }
+
+  const readOpts: XLSX.ParsingOptions = {
+    cellDates: true,
+    cellFormula: false,
+    cellHTML: false,
+    cellStyles: false,
+    sheetRows: MAX_EXCEL_ROWS + 12,
+  };
 
   let workbook: XLSX.WorkBook;
   if (ext === 'csv') {
     const text = await file.text();
-    workbook = XLSX.read(text, { type: 'string', cellDates: true });
+    workbook = XLSX.read(text, { ...readOpts, type: 'string' });
   } else {
     const buffer = await file.arrayBuffer();
-    workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+    workbook = XLSX.read(buffer, { ...readOpts, type: 'array' });
   }
 
+  const safeSheetNames = (workbook.SheetNames || []).filter(
+    (n) => typeof n === 'string' && !DANGEROUS_OBJECT_KEYS.has(n)
+  );
   const sheetName =
-    workbook.SheetNames.find((n) => normalizeKey(n).includes('contrat')) ||
-    workbook.SheetNames[0];
-  if (!sheetName) {
-    throw new Error('Nenhuma aba encontrada na planilha.');
+    safeSheetNames.find((n) => normalizeKey(n).includes('contrat')) ||
+    safeSheetNames[0];
+  if (!sheetName || !Object.prototype.hasOwnProperty.call(workbook.Sheets, sheetName)) {
+    throw new Error('Nenhuma aba válida encontrada na planilha.');
   }
 
   const sheet = workbook.Sheets[sheetName];
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-    header: 1,
-    defval: '',
-    blankrows: false,
-  });
+  const matrix = XLSX.utils
+    .sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      blankrows: false,
+      raw: true,
+    })
+    .slice(0, MAX_EXCEL_ROWS + 12);
 
   if (matrix.length === 0) {
     throw new Error('A planilha selecionada está vazia.');
@@ -702,13 +729,13 @@ export function exportContractsToExcel(
         : 'Ativo / Vigente';
 
     return {
-      Lote: lote,
-      ID: c.id,
-      'Nº Contrato': c.numero_contrato || '',
-      'Fornecedor / Parceiro': c.nome_fantasia,
-      'CNPJ / CPF Contraparte': c.cnpj,
-      Categoria: categoria,
-      'Objeto Resumido': c.objeto || '',
+      Lote: neutralizeExcelFormula(lote),
+      ID: neutralizeExcelFormula(c.id),
+      'Nº Contrato': neutralizeExcelFormula(c.numero_contrato || ''),
+      'Fornecedor / Parceiro': neutralizeExcelFormula(c.nome_fantasia),
+      'CNPJ / CPF Contraparte': neutralizeExcelFormula(c.cnpj),
+      Categoria: neutralizeExcelFormula(categoria),
+      'Objeto Resumido': neutralizeExcelFormula(c.objeto || ''),
       'Modalidade Cobrança': c.valor > 0 ? 'Valor Fixo Mensal' : 'Por Demanda (Unitário)',
       'Valor Fixo Mensal (R$)': c.valor || 0,
       'Valor Pontual / Inicial (R$)': 0,
@@ -720,7 +747,7 @@ export function exportContractsToExcel(
         : formatDateBR(c.data_fim),
       'Renovação Automática?': c.prazo_indeterminado ? 'Sim (Indeterminado)' : 'Não',
       Status: statusLabel,
-      'Histórico de Aditivos / Alterações': c.observacao || '',
+      'Histórico de Aditivos / Alterações': neutralizeExcelFormula(c.observacao || ''),
       'CNPJ Contratante (ISSC)': '',
       'Índice Reajuste': '',
       'Condições de Rescisão / Multa': '',

@@ -51,6 +51,23 @@ function clampStr(val: string | undefined | null, max: number): string {
   return String(val ?? '').trim().slice(0, max);
 }
 
+const ALLOWED_DRIVE_HOSTS = new Set(['drive.google.com', 'docs.google.com']);
+
+export function toSafeDriveUrl(url?: string | null): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !ALLOWED_DRIVE_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function reimbursementColRef(institutionId: string, unitId: string) {
   return collection(
     db,
@@ -104,24 +121,29 @@ export function sanitizeDriveReceipts(
   return (receipts || [])
     .slice(0, 100)
     .filter((r) => r && r.drive_file_id && r.file_name)
-    .map((r) => ({
-      id: clampStr(r.id, 80) || generateId('drv'),
-      drive_file_id: clampStr(r.drive_file_id, 200),
-      file_name: clampStr(r.file_name, 240),
-      mime_type: clampStr(r.mime_type, 120) || 'application/octet-stream',
-      file_size: Math.max(0, Math.round(Number(r.file_size) || 0)),
-      web_view_link:
-        clampStr(r.web_view_link, 500) ||
-        `https://drive.google.com/file/d/${clampStr(r.drive_file_id, 200)}/view`,
-      doc_tipo: clampStr(r.doc_tipo, 20).toUpperCase(),
-      descricao_item: clampStr(r.descricao_item, 200),
-      valor:
-        r.valor !== null && r.valor !== undefined && Number.isFinite(Number(r.valor))
-          ? round2(Number(r.valor))
-          : null,
-      uploaded_at: clampStr(r.uploaded_at, 60) || new Date().toISOString(),
-      uploaded_by_nome: clampStr(r.uploaded_by_nome, 160) || 'Usuário',
-    }));
+    .map((r) => {
+      const safeFileId = clampStr(r.drive_file_id, 200);
+      const fallbackUrl = /^[a-zA-Z0-9_-]{5,180}$/.test(safeFileId)
+        ? `https://drive.google.com/file/d/${encodeURIComponent(safeFileId)}/view`
+        : '';
+      const safeLink = toSafeDriveUrl(r.web_view_link) || fallbackUrl;
+      return {
+        id: clampStr(r.id, 80) || generateId('drv'),
+        drive_file_id: safeFileId,
+        file_name: clampStr(r.file_name, 240),
+        mime_type: clampStr(r.mime_type, 120) || 'application/octet-stream',
+        file_size: Math.max(0, Math.round(Number(r.file_size) || 0)),
+        web_view_link: safeLink,
+        doc_tipo: clampStr(r.doc_tipo, 20).toUpperCase(),
+        descricao_item: clampStr(r.descricao_item, 200),
+        valor:
+          r.valor !== null && r.valor !== undefined && Number.isFinite(Number(r.valor))
+            ? round2(Number(r.valor))
+            : null,
+        uploaded_at: clampStr(r.uploaded_at, 60) || new Date().toISOString(),
+        uploaded_by_nome: clampStr(r.uploaded_by_nome, 160) || 'Usuário',
+      };
+    });
 }
 
 export async function listUnitReimbursementRequests(
@@ -165,9 +187,9 @@ export async function listUnitReimbursementRequests(
         drive_folder_id:
           typeof raw.drive_folder_id === 'string' ? raw.drive_folder_id : null,
         drive_folder_url:
-          typeof raw.drive_folder_url === 'string' ? raw.drive_folder_url : null,
+          typeof raw.drive_folder_url === 'string' ? toSafeDriveUrl(raw.drive_folder_url) : null,
         drive_receipts: Array.isArray(raw.drive_receipts)
-          ? (raw.drive_receipts as ReimbursementDriveReceipt[])
+          ? sanitizeDriveReceipts(raw.drive_receipts as ReimbursementDriveReceipt[])
           : [],
         observacoes: typeof raw.observacoes === 'string' ? raw.observacoes : '',
         status: (['rascunho', 'enviado', 'aprovado', 'pago'].includes(String(raw.status))
@@ -253,7 +275,7 @@ export async function saveReimbursementRequest(params: {
     desconto,
     valor_total_despesas: valorTotal,
     drive_folder_id: params.driveFolderId ? clampStr(params.driveFolderId, 200) : null,
-    drive_folder_url: params.driveFolderUrl ? clampStr(params.driveFolderUrl, 500) : null,
+    drive_folder_url: toSafeDriveUrl(params.driveFolderUrl),
     drive_receipts: cleanReceipts,
     observacoes: clampStr(params.observacoes, 2000),
     status: params.status,

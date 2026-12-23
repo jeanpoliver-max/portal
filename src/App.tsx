@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
   Activity,
@@ -22,15 +22,26 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AdminPanel } from './components/AdminPanel';
 import { FilterBar } from './components/FilterBar';
-import { InstitutionsModule } from './components/InstitutionsModule';
-import { LgpdPage } from './components/LgpdPage';
 import { LoginScreen } from './components/LoginScreen';
-import { MasterAccessPanel } from './components/MasterAccessPanel';
 import { PUBLIC_TOPICS, PublicDashboard } from './components/PublicDashboard';
-import { RadarPrazosView } from './components/RadarPrazosView';
 import { UnitSelectorView } from './components/UnitSelectorView';
+
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const InstitutionsModule = lazy(() =>
+  import('./components/InstitutionsModule').then((m) => ({ default: m.InstitutionsModule }))
+);
+const LgpdPage = lazy(() =>
+  import('./components/LgpdPage').then((m) => ({ default: m.LgpdPage }))
+);
+const MasterAccessPanel = lazy(() =>
+  import('./components/MasterAccessPanel').then((m) => ({ default: m.MasterAccessPanel }))
+);
+const RadarPrazosView = lazy(() =>
+  import('./components/RadarPrazosView').then((m) => ({ default: m.RadarPrazosView }))
+);
 import { auth, signOutAdmin } from './firebase';
 import {
   LGPD_CURRENT_VERSION,
@@ -1023,24 +1034,32 @@ export default function App() {
     const isAuthenticated = Boolean(authUser && portalUser && isPortalUserActiveAndValid(portalUser));
     const mustAccept = Boolean(isAuthenticated && !hasAcceptedCurrentLgpd);
     return (
-      <LgpdPage
-        isAuthenticated={isAuthenticated}
-        mustAccept={mustAccept}
-        acceptedAt={portalUser?.lgpd_accepted_at}
-        acceptedVersion={portalUser?.lgpd_version}
-        userName={portalUser?.nome}
-        onAcceptTerms={
-          portalUser
-            ? async () => {
-                const updated = await acceptLgpdTerms(portalUser);
-                setPortalUser(updated);
-                exitLgpdRoute();
-                await refreshUnitsForUser(updated, false);
-              }
-            : undefined
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
+            Carregando termos e privacidade...
+          </div>
         }
-        onBack={exitLgpdRoute}
-      />
+      >
+        <LgpdPage
+          isAuthenticated={isAuthenticated}
+          mustAccept={mustAccept}
+          acceptedAt={portalUser?.lgpd_accepted_at}
+          acceptedVersion={portalUser?.lgpd_version}
+          userName={portalUser?.nome}
+          onAcceptTerms={
+            portalUser
+              ? async () => {
+                  const updated = await acceptLgpdTerms(portalUser);
+                  setPortalUser(updated);
+                  exitLgpdRoute();
+                  await refreshUnitsForUser(updated, false);
+                }
+              : undefined
+          }
+          onBack={exitLgpdRoute}
+        />
+      </Suspense>
     );
   }
 
@@ -1083,17 +1102,25 @@ export default function App() {
 
   if (!hasAcceptedCurrentLgpd) {
     return (
-      <LgpdPage
-        isAuthenticated={true}
-        mustAccept={true}
-        userName={portalUser.nome}
-        onAcceptTerms={async () => {
-          const updated = await acceptLgpdTerms(portalUser);
-          setPortalUser(updated);
-          await refreshUnitsForUser(updated, false);
-        }}
-        onBack={() => void handleLogout()}
-      />
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
+            Carregando termos e privacidade...
+          </div>
+        }
+      >
+        <LgpdPage
+          isAuthenticated={true}
+          mustAccept={true}
+          userName={portalUser.nome}
+          onAcceptTerms={async () => {
+            const updated = await acceptLgpdTerms(portalUser);
+            setPortalUser(updated);
+            await refreshUnitsForUser(updated, false);
+          }}
+          onBack={() => void handleLogout()}
+        />
+      </Suspense>
     );
   }
 
@@ -1550,162 +1577,171 @@ export default function App() {
 
         {/* Viewport Content */}
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6 lg:p-8">
-          {activeView === 'radar' ? (
-            <RadarPrazosView
-              portalUser={portalUser}
-              units={store.units}
-              canOpenInstitutions={canOpenInstitutions}
-              onOpenUnit={(unitId, topic) => {
-                setSelectedUnitId(unitId);
-                setAdminUnitId(unitId);
-                updateUrlUnitParam(unitId);
-                if (topic) {
-                  setActiveTopic(
-                    topic === 'relatorio_atividades' &&
-                      !canUserAccessActivityReports(portalUser, unitId)
-                      ? 'resumo_executivo'
-                      : topic
-                  );
+          <Suspense
+            fallback={
+              <div className="flex min-h-[280px] items-center justify-center rounded-xl border border-slate-200 bg-white/80 text-sm font-medium text-slate-600">
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin text-[#00609e]" />
+                Carregando módulo...
+              </div>
+            }
+          >
+            {activeView === 'radar' ? (
+              <RadarPrazosView
+                portalUser={portalUser}
+                units={store.units}
+                canOpenInstitutions={canOpenInstitutions}
+                onOpenUnit={(unitId, topic) => {
+                  setSelectedUnitId(unitId);
+                  setAdminUnitId(unitId);
+                  updateUrlUnitParam(unitId);
+                  if (topic) {
+                    setActiveTopic(
+                      topic === 'relatorio_atividades' &&
+                        !canUserAccessActivityReports(portalUser, unitId)
+                        ? 'resumo_executivo'
+                        : topic
+                    );
+                  }
+                  setActiveView('portal');
+                }}
+                onEditUnit={handleEditUnitDirect}
+                onOpenInstitution={handleOpenInstitutionDirect}
+              />
+            ) : activeView === 'institutions' && canOpenInstitutions ? (
+              <InstitutionsModule
+                key="institutions"
+                entityType="instituicao"
+                portalUser={portalUser}
+                units={store.units}
+                initialInstitutionId={pendingInstitutionId}
+                onClearInitialInstitutionId={handleClearPendingInstitutionId}
+                onInstitutionsLoaded={handleInstitutionsListLoaded}
+                onLinkUnitInstitution={handleLinkUnitInstitution}
+                onOpenUnit={handleOpenUnitFromModule}
+                onToast={showToast}
+              />
+            ) : activeView === 'partners' && canOpenInstitutions ? (
+              <InstitutionsModule
+                key="partners"
+                entityType="parceiro"
+                portalUser={portalUser}
+                units={store.units}
+                initialInstitutionId={pendingInstitutionId}
+                onClearInitialInstitutionId={handleClearPendingInstitutionId}
+                onInstitutionsLoaded={handlePartnersListLoaded}
+                onOpenUnit={handleOpenUnitFromModule}
+                onToast={showToast}
+              />
+            ) : activeView === 'master_access' && canOpenMasterAccess ? (
+              <MasterAccessPanel
+                currentUser={portalUser}
+                units={store.units}
+                initialSubTab={masterInitialSubTab}
+                onToast={showToast}
+                onRefreshCurrentUser={async () => {
+                  if (auth.currentUser) {
+                    await authenticateUserSession(auth.currentUser, false);
+                  }
+                }}
+              />
+            ) : activeView === 'admin' && activeAdminUnit && canUserOpenAdminArea(portalUser, activeAdminUnit.id) ? (
+              <AdminPanel
+                key={`${activeAdminUnit.id}-${adminInitialTab}`}
+                db={activeAdminUnit}
+                units={adminPermittedUnits.length > 0 ? adminPermittedUnits : [activeAdminUnit]}
+                initialTab={adminInitialTab}
+                initialEditUnitId={pendingAdminEditUnitId}
+                onClearInitialEditUnitId={handleClearPendingAdminEditUnitId}
+                onSelectAdminUnit={(unitId) => setAdminUnitId(unitId)}
+                onCreateUnit={handleCreateOrSaveOtherUnit}
+                onDeleteUnit={handleDeleteUnit}
+                onUpdateDb={handleUpdateAdminUnitDb}
+                userEmail={portalUser.email}
+                cloudInitialized={cloudInitialized}
+                isSyncingCloud={isSyncingCloud}
+                onPublishCurrentToCloud={handlePublishAllToCloud}
+                onReloadFromCloud={() => refreshUnitsForUser(portalUser, true)}
+                portalUser={portalUser}
+                unitPermissions={activeAdminPermissions}
+                onAuditAction={handleAuditAction}
+                onLockAdmin={() => {
+                  setActiveView('portal');
+                }}
+              />
+            ) : selectedUnitId && activePublicUnit ? (
+              <PublicDashboard
+                db={activePublicUnit}
+                activeTopic={effectiveActiveTopic}
+                filters={filters}
+                portalUser={portalUser}
+                unitPermissions={activePublicPermissions}
+                linkedPartners={linkedPartnersForActiveUnit}
+                onOpenPartner={canOpenInstitutions ? handleOpenInstitutionDirect : undefined}
+                onToast={showToast}
+                canDownload={activePublicPermissions.can_download}
+                onAuditDownload={(entity, targetId, summary) =>
+                  handleAuditAction('FILE_DOWNLOAD', entity, targetId, summary)
                 }
-                setActiveView('portal');
-              }}
-              onEditUnit={handleEditUnitDirect}
-              onOpenInstitution={handleOpenInstitutionDirect}
-            />
-          ) : activeView === 'institutions' && canOpenInstitutions ? (
-            <InstitutionsModule
-              key="institutions"
-              entityType="instituicao"
-              portalUser={portalUser}
-              units={store.units}
-              initialInstitutionId={pendingInstitutionId}
-              onClearInitialInstitutionId={handleClearPendingInstitutionId}
-              onInstitutionsLoaded={handleInstitutionsListLoaded}
-              onLinkUnitInstitution={handleLinkUnitInstitution}
-              onOpenUnit={handleOpenUnitFromModule}
-              onToast={showToast}
-            />
-          ) : activeView === 'partners' && canOpenInstitutions ? (
-            <InstitutionsModule
-              key="partners"
-              entityType="parceiro"
-              portalUser={portalUser}
-              units={store.units}
-              initialInstitutionId={pendingInstitutionId}
-              onClearInitialInstitutionId={handleClearPendingInstitutionId}
-              onInstitutionsLoaded={handlePartnersListLoaded}
-              onOpenUnit={handleOpenUnitFromModule}
-              onToast={showToast}
-            />
-          ) : activeView === 'master_access' && canOpenMasterAccess ? (
-            <MasterAccessPanel
-              currentUser={portalUser}
-              units={store.units}
-              initialSubTab={masterInitialSubTab}
-              onToast={showToast}
-              onRefreshCurrentUser={async () => {
-                if (auth.currentUser) {
-                  await authenticateUserSession(auth.currentUser, false);
-                }
-              }}
-            />
-          ) : activeView === 'admin' && activeAdminUnit && canUserOpenAdminArea(portalUser, activeAdminUnit.id) ? (
-            <AdminPanel
-              key={`${activeAdminUnit.id}-${adminInitialTab}`}
-              db={activeAdminUnit}
-              units={adminPermittedUnits.length > 0 ? adminPermittedUnits : [activeAdminUnit]}
-              initialTab={adminInitialTab}
-              initialEditUnitId={pendingAdminEditUnitId}
-              onClearInitialEditUnitId={handleClearPendingAdminEditUnitId}
-              onSelectAdminUnit={(unitId) => setAdminUnitId(unitId)}
-              onCreateUnit={handleCreateOrSaveOtherUnit}
-              onDeleteUnit={handleDeleteUnit}
-              onUpdateDb={handleUpdateAdminUnitDb}
-              userEmail={portalUser.email}
-              cloudInitialized={cloudInitialized}
-              isSyncingCloud={isSyncingCloud}
-              onPublishCurrentToCloud={handlePublishAllToCloud}
-              onReloadFromCloud={() => refreshUnitsForUser(portalUser, true)}
-              portalUser={portalUser}
-              unitPermissions={activeAdminPermissions}
-              onAuditAction={handleAuditAction}
-              onLockAdmin={() => {
-                setActiveView('portal');
-              }}
-            />
-          ) : selectedUnitId && activePublicUnit ? (
-            <PublicDashboard
-              db={activePublicUnit}
-              activeTopic={effectiveActiveTopic}
-              filters={filters}
-              portalUser={portalUser}
-              unitPermissions={activePublicPermissions}
-              linkedPartners={linkedPartnersForActiveUnit}
-              onOpenPartner={canOpenInstitutions ? handleOpenInstitutionDirect : undefined}
-              onToast={showToast}
-              canDownload={activePublicPermissions.can_download}
-              onAuditDownload={(entity, targetId, summary) =>
-                handleAuditAction('FILE_DOWNLOAD', entity, targetId, summary)
-              }
-              onSaveChartPreference={
-                activePublicPermissions.can_create_edit_goals && authUser
-                  ? (topic, chartType) => {
-                      if (!enforceActiveSessionOrLogout()) return;
-                      const prevUnit = activePublicUnit;
-                      const nextUnit = normalizeUnitDatabase(
-                        {
-                          ...prevUnit,
-                          chart_preferences: {
-                            ...prevUnit.chart_preferences,
-                            [topic]: chartType,
+                onSaveChartPreference={
+                  activePublicPermissions.can_create_edit_goals && authUser
+                    ? (topic, chartType) => {
+                        if (!enforceActiveSessionOrLogout()) return;
+                        const prevUnit = activePublicUnit;
+                        const nextUnit = normalizeUnitDatabase(
+                          {
+                            ...prevUnit,
+                            chart_preferences: {
+                              ...prevUnit.chart_preferences,
+                              [topic]: chartType,
+                            },
                           },
-                        },
-                        prevUnit.id
-                      );
-                      const nextUnits = storeRef.current.units.map((u) =>
-                        u.id === prevUnit.id ? nextUnit : u
-                      );
-                      const nextStore: MultiUnitStore = {
-                        ...storeRef.current,
-                        units: nextUnits,
-                      };
-                      setStore(nextStore);
-                      if (portalUser.role === 'master_admin') {
-                        saveMultiUnitStore(nextStore);
+                          prevUnit.id
+                        );
+                        const nextUnits = storeRef.current.units.map((u) =>
+                          u.id === prevUnit.id ? nextUnit : u
+                        );
+                        const nextStore: MultiUnitStore = {
+                          ...storeRef.current,
+                          units: nextUnits,
+                        };
+                        setStore(nextStore);
+                        if (portalUser.role === 'master_admin') {
+                          saveMultiUnitStore(nextStore);
+                        }
+                        void syncUnitDiffToCloud(
+                          prevUnit,
+                          nextUnit,
+                          authUser.uid,
+                          cloudInitialized,
+                          portalUser
+                        )
+                          .then(() => {
+                            setCloudInitialized(true);
+                            showToast('Visualização padrão do gráfico salva na nuvem.');
+                          })
+                          .catch(() => {
+                            showToast('Não foi possível salvar a preferência gráfica na nuvem.');
+                          });
                       }
-                      void syncUnitDiffToCloud(
-                        prevUnit,
-                        nextUnit,
-                        authUser.uid,
-                        cloudInitialized,
-                        portalUser
-                      )
-                        .then(() => {
-                          setCloudInitialized(true);
-                          showToast('Visualização padrão do gráfico salva na nuvem.');
-                        })
-                        .catch(() => {
-                          showToast('Não foi possível salvar a preferência gráfica na nuvem.');
-                        });
-                    }
-                  : undefined
-              }
-              onRegisterPdfBuilder={handleRegisterPdfBuilder}
-            />
-          ) : (
-            <UnitSelectorView
-              units={store.units}
-              cloudInitialized={cloudInitialized}
-              isSyncingCloud={isSyncingCloud}
-              canCreateUnit={portalUser.role === 'master_admin'}
-              canEditUnit={(unitId) => canUserOpenAdminArea(portalUser, unitId)}
-              onEditUnit={handleEditUnitDirect}
-              linkedPartnersCountByUnitId={linkedPartnersCountByUnitId}
-              onSelectUnit={handleSelectPublicUnit}
-              onOpenNewUnitAdmin={() => handleOpenAdmin('unidades')}
-              onRefreshCloud={() => void refreshUnitsForUser(portalUser, true)}
-            />
-          )}
+                    : undefined
+                }
+                onRegisterPdfBuilder={handleRegisterPdfBuilder}
+              />
+            ) : (
+              <UnitSelectorView
+                units={store.units}
+                cloudInitialized={cloudInitialized}
+                isSyncingCloud={isSyncingCloud}
+                canCreateUnit={portalUser.role === 'master_admin'}
+                canEditUnit={(unitId) => canUserOpenAdminArea(portalUser, unitId)}
+                onEditUnit={handleEditUnitDirect}
+                linkedPartnersCountByUnitId={linkedPartnersCountByUnitId}
+                onSelectUnit={handleSelectPublicUnit}
+                onOpenNewUnitAdmin={() => handleOpenAdmin('unidades')}
+                onRefreshCloud={() => void refreshUnitsForUser(portalUser, true)}
+              />
+            )}
+          </Suspense>
         </main>
 
         {/* Governance & LGPD Footer */}

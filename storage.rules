@@ -31,7 +31,7 @@ service firebase.storage {
 
     function isUserActiveAndValid(u) {
       return u.status == 'ativo'
-        && (u.access_expires_at == null || u.access_expires_at > request.time);
+        && (!('access_expires_at' in u) || u.access_expires_at == null || u.access_expires_at > request.time);
     }
 
     function isMasterAdmin() {
@@ -75,6 +75,13 @@ service firebase.storage {
             && portalUser().unit_permissions['*'][permKey] == true
           )
         )
+      );
+    }
+
+    function canAccessUnitActivityReports(unitId) {
+      return isMasterAdmin() || (
+        hasUnitPerm(unitId, 'can_view')
+        && hasUnitPerm(unitId, 'can_create_edit_goals')
       );
     }
 
@@ -122,27 +129,16 @@ service firebase.storage {
       allow delete: if hasInstitutionPerm(institutionId, 'can_delete');
     }
 
-    // 3. Relatório de Atividades Mensal (isolado por instituição, unidade e competência)
+    // 3. Relatório de Atividades Mensal (restrito a quem pode ver, criar e editar na unidade)
     match /institutions/{institutionId}/units/{unitId}/activity_reports/{competencia}/{fileName} {
-      allow read: if isMasterAdmin()
-        || hasUnitPerm(unitId, 'can_view')
-        || hasUnitPerm(unitId, 'can_download')
-        || hasInstitutionPerm(institutionId, 'can_view')
-        || hasInstitutionPerm(institutionId, 'can_download');
+      allow read: if canAccessUnitActivityReports(unitId);
 
       allow create, update: if competencia.matches('^\\d{4}-\\d{2}$')
         && isValidReportUploadFile()
-        && (
-          isMasterAdmin()
-          || hasUnitPerm(unitId, 'can_upload')
-          || hasUnitPerm(unitId, 'can_create_edit_goals')
-          || hasInstitutionPerm(institutionId, 'can_upload')
-          || hasInstitutionPerm(institutionId, 'can_manage_documents')
-        );
+        && canAccessUnitActivityReports(unitId);
 
       allow delete: if isMasterAdmin()
-        || hasUnitPerm(unitId, 'can_delete')
-        || hasInstitutionPerm(institutionId, 'can_delete');
+        || (canAccessUnitActivityReports(unitId) && hasUnitPerm(unitId, 'can_delete'));
     }
   }
 }
