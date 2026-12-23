@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   User,
   getAuth,
+  onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -27,6 +28,25 @@ export const auth = getAuth(app);
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+] as const;
+
+export const googleDriveProvider = new GoogleAuthProvider();
+WORKSPACE_SCOPES.forEach((scope) => googleDriveProvider.addScope(scope));
+googleDriveProvider.setCustomParameters({ prompt: 'consent' });
+
+// Cache estritamente em memória (nunca persiste token em localStorage/sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+let cachedDriveEmail: string | null = null;
+
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    cachedDriveAccessToken = null;
+    cachedDriveEmail = null;
+  }
+});
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'jeanp.oliver@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
@@ -124,6 +144,39 @@ export async function signInAdminWithGoogle(): Promise<User> {
   return result.user;
 }
 
+export async function connectGoogleDrive(): Promise<{ accessToken: string; email: string | null }> {
+  const currentEmail = auth.currentUser?.email;
+  const provider = new GoogleAuthProvider();
+  WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
+  provider.setCustomParameters(
+    currentEmail
+      ? { prompt: 'consent', login_hint: currentEmail }
+      : { prompt: 'select_account consent' }
+  );
+
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Não foi possível obter a autorização de acesso ao Google Drive.');
+  }
+  cachedDriveAccessToken = credential.accessToken;
+  cachedDriveEmail = result.user.email || currentEmail || null;
+  return { accessToken: cachedDriveAccessToken, email: cachedDriveEmail };
+}
+
+export function getGoogleDriveAccessToken(): string | null {
+  return cachedDriveAccessToken;
+}
+
+export function getGoogleDriveConnectedEmail(): string | null {
+  return cachedDriveEmail;
+}
+
+export function clearGoogleDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
+  cachedDriveEmail = null;
+}
+
 export async function signInWithEmailPassword(email: string, password: string): Promise<User> {
   const result = await signInWithEmailAndPassword(auth, email.trim(), password);
   return result.user;
@@ -142,6 +195,8 @@ export async function changeCurrentUserPassword(user: User, newPassword: string)
 }
 
 export async function signOutAdmin(): Promise<void> {
+  cachedDriveAccessToken = null;
+  cachedDriveEmail = null;
   await signOut(auth);
 }
 

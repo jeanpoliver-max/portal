@@ -624,3 +624,64 @@ export interface ActivityReport {
   updated_at: string;
 }
 
+// --- Solicitação de Reembolso (dentro do grupo Relatório de Atividades + Google Drive) ---
+
+export type ReimbursementStatus = 'rascunho' | 'enviado' | 'aprovado' | 'pago';
+
+export interface ReimbursementItem {
+  id: string;
+  qtde: number;
+  doc: string; // Ex.: CF, NF, PED, REC, PIX
+  descricao: string;
+  valor_unit?: number | null;
+  valor_total: number;
+}
+
+export interface ReimbursementDriveReceipt {
+  id: string;
+  drive_file_id: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  web_view_link: string;
+  doc_tipo?: string;
+  descricao_item?: string;
+  valor?: number | null;
+  uploaded_at: string;
+  uploaded_by_nome: string;
+}
+
+export interface ReimbursementRequest {
+  id: string;
+  institution_id: string;
+  unit_id: string;
+  unit_nome: string;
+  destinatario_instituicao: string;
+  numero_sequencial: number;
+  numero_formatado: string; // Ex.: 001
+  competencia: string; // YYYY-MM
+  data_emissao: string; // YYYY-MM-DD
+  solicitante: string;
+  cargo: string;
+  telefone: string;
+  banco: string;
+  agencia: string;
+  conta_corrente: string;
+  cpf_cnpj: string;
+  finalidade: string;
+  itens: ReimbursementItem[];
+  subtotal: number;
+  desconto: number;
+  valor_total_despesas: number;
+  drive_folder_id?: string | null;
+  drive_folder_url?: string | null;
+  drive_receipts: ReimbursementDriveReceipt[];
+  observacoes?: string;
+  status: ReimbursementStatus;
+  created_by_uid: string;
+  created_by_nome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+

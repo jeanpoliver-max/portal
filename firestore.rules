@@ -622,6 +622,39 @@ service cloud.firestore {
         && data.updated_at is timestamp;
     }
 
+    function isValidReimbursementRequest(data, docId, instId, unitId) {
+      return isValidId(data.id) && data.id == docId
+        && data.institution_id == instId
+        && data.unit_id == unitId
+        && data.unit_nome is string && data.unit_nome.size() >= 1 && data.unit_nome.size() <= 200
+        && data.destinatario_instituicao is string && data.destinatario_instituicao.size() >= 1 && data.destinatario_instituicao.size() <= 200
+        && data.numero_sequencial is int && data.numero_sequencial >= 1 && data.numero_sequencial <= 99999
+        && data.numero_formatado is string && data.numero_formatado.size() >= 1 && data.numero_formatado.size() <= 20
+        && isValidCompetencia(data.competencia)
+        && isValidDateStr(data.data_emissao)
+        && data.solicitante is string && data.solicitante.size() >= 1 && data.solicitante.size() <= 160
+        && data.cargo is string && data.cargo.size() <= 120
+        && data.telefone is string && data.telefone.size() <= 40
+        && data.banco is string && data.banco.size() <= 80
+        && data.agencia is string && data.agencia.size() <= 30
+        && data.conta_corrente is string && data.conta_corrente.size() <= 40
+        && data.cpf_cnpj is string && data.cpf_cnpj.size() <= 30
+        && data.finalidade is string && data.finalidade.size() <= 400
+        && data.itens is list && data.itens.size() <= 100
+        && isNonNegNumber(data.subtotal)
+        && isNonNegNumber(data.desconto)
+        && isNonNegNumber(data.valor_total_despesas)
+        && (!('drive_folder_id' in data) || data.drive_folder_id == null || (data.drive_folder_id is string && data.drive_folder_id.size() <= 200))
+        && (!('drive_folder_url' in data) || data.drive_folder_url == null || (data.drive_folder_url is string && data.drive_folder_url.size() <= 500))
+        && data.drive_receipts is list && data.drive_receipts.size() <= 100
+        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 2000))
+        && data.status is string && data.status.size() <= 20 && data.status in ['rascunho', 'enviado', 'aprovado', 'pago']
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
     // 4. Validadores de Entidade de Negócio (Blueprints)
     function isValidUnidadeMeta(u) {
       return u is map
@@ -1853,6 +1886,54 @@ service cloud.firestore {
           allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(reportId) && isValidId(attId) && isValidId(parteId)
             && (canDeleteUnitScoped(institutionId, unitId) || canEditUnitReport(institutionId, unitId));
         }
+      }
+
+      match /units/{unitId}/reimbursement_requests/{requestId} {
+        allow get: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
+          && canReadUnitScoped(institutionId, unitId);
+        allow list: if isValidId(institutionId) && isValidId(unitId)
+          && (isMasterAdmin() || (canReadUnitScoped(institutionId, unitId)
+            && existing().institution_id == institutionId
+            && existing().unit_id == unitId));
+        allow create: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
+          && canEditUnitReport(institutionId, unitId)
+          && incoming().keys().hasAll([
+            'id', 'institution_id', 'unit_id', 'unit_nome', 'destinatario_instituicao',
+            'numero_sequencial', 'numero_formatado', 'competencia', 'data_emissao',
+            'solicitante', 'cargo', 'telefone', 'banco', 'agencia', 'conta_corrente',
+            'cpf_cnpj', 'finalidade', 'itens', 'subtotal', 'desconto', 'valor_total_despesas',
+            'drive_receipts', 'status', 'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'institution_id', 'unit_id', 'unit_nome', 'destinatario_instituicao',
+            'numero_sequencial', 'numero_formatado', 'competencia', 'data_emissao',
+            'solicitante', 'cargo', 'telefone', 'banco', 'agencia', 'conta_corrente',
+            'cpf_cnpj', 'finalidade', 'itens', 'subtotal', 'desconto', 'valor_total_despesas',
+            'drive_folder_id', 'drive_folder_url', 'drive_receipts', 'observacoes', 'status',
+            'created_by_uid', 'created_by_nome', 'created_at', 'updated_at'
+          ])
+          && isValidReimbursementRequest(incoming(), requestId, institutionId, unitId)
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time;
+        allow update: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
+          && canEditUnitReport(institutionId, unitId)
+          && isValidReimbursementRequest(incoming(), requestId, institutionId, unitId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'unit_nome', 'destinatario_instituicao', 'numero_sequencial', 'numero_formatado',
+            'competencia', 'data_emissao', 'solicitante', 'cargo', 'telefone',
+            'banco', 'agencia', 'conta_corrente', 'cpf_cnpj', 'finalidade',
+            'itens', 'subtotal', 'desconto', 'valor_total_despesas',
+            'drive_folder_id', 'drive_folder_url', 'drive_receipts', 'observacoes', 'status',
+            'updated_at'
+          ])
+          && incoming().institution_id == existing().institution_id
+          && incoming().unit_id == existing().unit_id
+          && incoming().created_at == existing().created_at
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().updated_at == request.time;
+        allow delete: if isValidId(institutionId) && isValidId(unitId) && isValidId(requestId)
+          && canDeleteUnitScoped(institutionId, unitId);
       }
     }
   }
