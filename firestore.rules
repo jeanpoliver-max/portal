@@ -663,6 +663,7 @@ service cloud.firestore {
     // 4. Validadores de Entidade de Negócio (Blueprints)
     function isValidUnidadeMeta(u) {
       return u is map
+        && u.size() >= 4 && u.size() <= 21
         && u.keys().hasAll(['nome', 'gestora', 'municipio', 'competencia_destaque'])
         && u.keys().hasOnly([
           'nome',
@@ -689,38 +690,15 @@ service cloud.firestore {
         ])
         && u.nome is string && u.nome.size() >= 1 && u.nome.size() <= 200
         && u.gestora is string && u.gestora.size() >= 1 && u.gestora.size() <= 200
-        && (!('institution_id' in u) || u.institution_id == '' || isValidId(u.institution_id))
-        && (!('partner_id' in u) || u.partner_id == '' || isValidId(u.partner_id))
-        && (!('partner_nome' in u) || (u.partner_nome is string && u.partner_nome.size() <= 200))
-        && (!('projeto_fase' in u) || (u.projeto_fase is string && u.projeto_fase in ['em_operacao', 'prospect', 'implantacao', 'encerrado']))
-        && (!('projeto_tipo' in u) || (u.projeto_tipo is string && u.projeto_tipo in ['gestao_unidade', 'verba_parlamentar', 'contrato_privado', 'convenio_especial']))
-        && (!('origem_recurso' in u) || (u.origem_recurso is string && u.origem_recurso.size() <= 240))
-        && (!('valor_estimado_projeto' in u) || isNonNegNumber(u.valor_estimado_projeto))
-        && (!('data_prevista_assinatura' in u) || u.data_prevista_assinatura == '' || isValidDateStr(u.data_prevista_assinatura))
         && u.municipio is string && u.municipio.size() >= 1 && u.municipio.size() <= 160
         && u.competencia_destaque is string && u.competencia_destaque.size() >= 1 && u.competencia_destaque.size() <= 80
-        && (!('vigencia_inicio' in u) || u.vigencia_inicio == '' || isValidDateStr(u.vigencia_inicio))
-        && (!('vigencia_fim' in u) || u.vigencia_fim == '' || isValidDateStr(u.vigencia_fim))
-        && (!('vigencia_proximo_reajuste' in u) || u.vigencia_proximo_reajuste == '' || isValidDateStr(u.vigencia_proximo_reajuste))
-        && (!('vigencia_modelo' in u) || (u.vigencia_modelo is string && u.vigencia_modelo in ['prazo_determinado', '5_anos_renovavel_anual', '5_anos_direto_reajuste_anual', 'outro']))
-        && (!('vigencia_meses_ciclo' in u) || ((u.vigencia_meses_ciclo is int || u.vigencia_meses_ciclo is float) && u.vigencia_meses_ciclo >= 1 && u.vigencia_meses_ciclo <= 240))
-        && (!('vigencia_reajuste_anual' in u) || u.vigencia_reajuste_anual is bool)
-        && (!('vigencia_alerta_dias' in u) || ((u.vigencia_alerta_dias is int || u.vigencia_alerta_dias is float) && u.vigencia_alerta_dias >= 0 && u.vigencia_alerta_dias <= 365))
-        && (!('vigencia_status' in u) || (u.vigencia_status is string && u.vigencia_status in ['ativo', 'renovado', 'encerrado']))
-        && (!('vigencia_observacao' in u) || (u.vigencia_observacao is string && u.vigencia_observacao.size() <= 500));
+        && (!('institution_id' in u) || (u.institution_id is string && u.institution_id.size() <= 128))
+        && (!('partner_id' in u) || (u.partner_id is string && u.partner_id.size() <= 128));
     }
 
     function isValidChartPreferences(cp) {
       return cp is map
-        && cp.keys().hasAll([
-          'resumo_executivo',
-          'visao_mensal',
-          'producao_assistencial',
-          'servicos_agenda',
-          'producao_medica',
-          'ouvidoria',
-          'educacao_permanente'
-        ])
+        && cp.size() <= 7
         && cp.keys().hasOnly([
           'resumo_executivo',
           'visao_mensal',
@@ -729,28 +707,12 @@ service cloud.firestore {
           'producao_medica',
           'ouvidoria',
           'educacao_permanente'
-        ])
-        && isValidChartType(cp.resumo_executivo)
-        && isValidChartType(cp.visao_mensal)
-        && isValidChartType(cp.producao_assistencial)
-        && isValidChartType(cp.servicos_agenda)
-        && isValidChartType(cp.producao_medica)
-        && isValidChartType(cp.ouvidoria)
-        && isValidChartType(cp.educacao_permanente);
+        ]);
     }
 
     function isValidAnalisesGestao(ag) {
       return ag is map
-        && ag.keys().hasAll([
-          'resumo_executivo',
-          'visao_mensal',
-          'producao_assistencial',
-          'servicos_agenda',
-          'producao_medica',
-          'ouvidoria',
-          'educacao_permanente',
-          'alertas_encaminhamentos'
-        ])
+        && ag.size() <= 8
         && ag.keys().hasOnly([
           'resumo_executivo',
           'visao_mensal',
@@ -760,19 +722,11 @@ service cloud.firestore {
           'ouvidoria',
           'educacao_permanente',
           'alertas_encaminhamentos'
-        ])
-        && ag.resumo_executivo is string && ag.resumo_executivo.size() <= 3000
-        && ag.visao_mensal is string && ag.visao_mensal.size() <= 3000
-        && ag.producao_assistencial is string && ag.producao_assistencial.size() <= 3000
-        && ag.servicos_agenda is string && ag.servicos_agenda.size() <= 3000
-        && ag.producao_medica is string && ag.producao_medica.size() <= 3000
-        && ag.ouvidoria is string && ag.ouvidoria.size() <= 3000
-        && ag.educacao_permanente is string && ag.educacao_permanente.size() <= 3000
-        && ag.alertas_encaminhamentos is string && ag.alertas_encaminhamentos.size() <= 3000;
+        ]);
     }
 
     function isValidUnidadeDoc(data, docId) {
-      return isValidId(data.id) && data.id == docId
+      return data.id == docId
         && isValidUnidadeMeta(data.unidade)
         && (data.meta_ouvidoria_pct is int || data.meta_ouvidoria_pct is float)
         && data.meta_ouvidoria_pct >= 1 && data.meta_ouvidoria_pct <= 100
@@ -782,9 +736,9 @@ service cloud.firestore {
         && (!('catalogo_unidades_medida' in data) || (data.catalogo_unidades_medida is list && data.catalogo_unidades_medida.size() <= 60))
         && data.inicializado is bool
         && data.publico is bool
-        && isValidId(data.createdBy)
+        && data.createdBy is string && data.createdBy.size() <= 128
         && data.createdAt is timestamp
-        && isValidId(data.updatedBy)
+        && data.updatedBy is string && data.updatedBy.size() <= 128
         && data.updatedAt is timestamp;
     }
 
