@@ -28,7 +28,7 @@ import {
   Sazonalidade,
   UnitPermissionFlags,
 } from '../types/dashboard';
-import { OperationType, db, handleFirestoreError } from '../firebase';
+import { OperationType, auth, db, handleFirestoreError } from '../firebase';
 import {
   deleteContractFileFromCloud,
   syncPendingLocalContractFilesForUnit,
@@ -602,6 +602,85 @@ async function commitBatchedOps(ops: BatchOp[], pathForError: string): Promise<v
   }
 }
 
+function validateUnitPayloadPreFlight(
+  payload: Record<string, unknown>,
+  unitId: string,
+  uid: string,
+  isCreate: boolean
+): string[] {
+  const issues: string[] = [];
+  const idRegex = /^[a-zA-Z0-9_-]+$/;
+  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+  if (!idRegex.test(unitId) || unitId.length > 128) issues.push(`id inválido (${unitId})`);
+  if (!idRegex.test(uid) || uid.length > 128) issues.push(`uid inválido (${uid})`);
+
+  const allowedRootKeys = new Set([
+    'id',
+    'unidade',
+    'meta_ouvidoria_pct',
+    'chart_preferences',
+    'analises_gestao',
+    'catalogo_indicadores',
+    'catalogo_unidades_medida',
+    'inicializado',
+    'publico',
+    'createdBy',
+    'createdAt',
+    'updatedBy',
+    'updatedAt',
+  ]);
+  for (const k of Object.keys(payload)) {
+    if (!allowedRootKeys.has(k)) issues.push(`campo raiz não permitido: ${k}`);
+  }
+  if (isCreate && payload.id !== unitId) {
+    issues.push(`payload.id (${String(payload.id)}) difere de unitId (${unitId})`);
+  }
+
+  const u = payload.unidade as Record<string, unknown> | undefined;
+  if (!u || typeof u !== 'object') {
+    issues.push('objeto unidade ausente');
+  } else {
+    const allowedUnidadeKeys = new Set([
+      'nome',
+      'gestora',
+      'municipio',
+      'competencia_destaque',
+      'institution_id',
+      'partner_id',
+      'partner_nome',
+      'projeto_fase',
+      'projeto_tipo',
+      'origem_recurso',
+      'valor_estimado_projeto',
+      'data_prevista_assinatura',
+      'vigencia_inicio',
+      'vigencia_fim',
+      'vigencia_modelo',
+      'vigencia_meses_ciclo',
+      'vigencia_reajuste_anual',
+      'vigencia_proximo_reajuste',
+      'vigencia_alerta_dias',
+      'vigencia_status',
+      'vigencia_observacao',
+    ]);
+    for (const k of Object.keys(u)) {
+      if (!allowedUnidadeKeys.has(k)) issues.push(`campo unidade.${k} não permitido`);
+    }
+    for (const dateField of [
+      'data_prevista_assinatura',
+      'vigencia_inicio',
+      'vigencia_fim',
+      'vigencia_proximo_reajuste',
+    ]) {
+      const val = u[dateField];
+      if (val !== undefined && val !== '' && (typeof val !== 'string' || !dateRegex.test(val))) {
+        issues.push(`unidade.${dateField} inválido (${String(val)})`);
+      }
+    }
+  }
+  return issues;
+}
+
 async function saveUnitParentDoc(
   unitDb: DashboardUnitDatabase,
   uid: string,
@@ -610,19 +689,60 @@ async function saveUnitParentDoc(
   const unitId = sanitizeId(unitDb.id);
   const unitRef = doc(db, 'unidades', unitId);
   const path = `unidades/${unitId}`;
+  const isCreate = !unitExistsInCloud;
+
+  const writeOnce = async () => {
+    const payload = sanitizeUnitPayload(unitDb, uid, isCreate);
+    const preFlightIssues = validateUnitPayloadPreFlight(payload, unitId, uid, isCreate);
+    if (preFlightIssues.length > 0) {
+      console.error('Pré-validação de unidade detectou inconsistências:', preFlightIssues);
+    }
+    if (unitExistsInCloud) {
+      await updateDoc(unitRef, payload);
+    } else {
+      await setDoc(unitRef, payload);
+    }
+  };
 
   try {
-    if (unitExistsInCloud) {
-      await updateDoc(unitRef, sanitizeUnitPayload(unitDb, uid, false));
+    await writeOnce();
+  } catch (firstError) {
+    const firstMsg = firstError instanceof Error ? firstError.message.toLowerCase() : '';
+    const isPermDenied =
+      firstMsg.includes('permission') || firstMsg.includes('insufficient permissions');
+
+    // Se houve permissão negada, tenta renovar o ID Token do Firebase Auth (ex.: e-mail recém-verificado ou token expirado) e repete 1 vez
+    if (isPermDenied && auth.currentUser) {
+      try {
+        await auth.currentUser.getIdToken(true);
+        await writeOnce();
+      } catch (retryError) {
+        let tokenNote = '';
+        try {
+          const tokenRes = await auth.currentUser.getIdTokenResult();
+          const tokenVerified = tokenRes.claims?.email_verified;
+          const tokenEmail = tokenRes.claims?.email;
+          tokenNote = ` [token email=${String(tokenEmail ?? '')}, email_verified=${String(tokenVerified)}]`;
+        } catch {
+          // Ignorar falha ao inspecionar claims
+        }
+        const enriched =
+          retryError instanceof Error
+            ? new Error(`${retryError.message}${tokenNote}`)
+            : new Error(`${String(retryError)}${tokenNote}`);
+        handleFirestoreError(
+          enriched,
+          unitExistsInCloud ? OperationType.UPDATE : OperationType.CREATE,
+          path
+        );
+      }
     } else {
-      await setDoc(unitRef, sanitizeUnitPayload(unitDb, uid, true));
+      handleFirestoreError(
+        firstError,
+        unitExistsInCloud ? OperationType.UPDATE : OperationType.CREATE,
+        path
+      );
     }
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      unitExistsInCloud ? OperationType.UPDATE : OperationType.CREATE,
-      path
-    );
   }
 
   // Confirma leitura direta no servidor para garantir que o documento foi gravado na nuvem
@@ -792,9 +912,11 @@ export function describeFirestoreSyncError(error: unknown, fallback: string): st
     return 'Limite diário do Firestore atingido. Tente novamente mais tarde.';
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient permissions')) {
+    const tokenMatch = inner.match(/\[token [^\]]+\]/);
     const metaParts = [
       opDetail && pathDetail ? `${opDetail} em ${pathDetail}` : pathDetail || opDetail,
       emailDetail ? `conta: ${emailDetail}` : '',
+      tokenMatch ? tokenMatch[0].slice(1, -1) : '',
     ].filter(Boolean);
     const suffix = metaParts.length > 0 ? ` [${metaParts.join(' · ')}]` : '';
     return `Gravação bloqueada pelas regras de segurança do servidor para o seu usuário${suffix}. Verifique se está logado como Master Admin com e-mail verificado.`;
@@ -854,13 +976,23 @@ export async function syncUnitDiffToCloud(
     if (portalUser && portalUser.role !== 'master_admin') {
       throw new Error('Somente o Master Admin pode publicar uma nova unidade na nuvem.');
     }
-    // Verificação direta por ID no Firestore (não depende de limite de lista ou filtro)
+    // Verificação direta por ID no servidor Firestore (evita cache desatualizado)
     let existsInCloud = false;
     try {
-      const existingSnap = await getDoc(doc(db, 'unidades', unitId));
+      const existingSnap = await getDocFromServer(doc(db, 'unidades', unitId));
       existsInCloud = existingSnap.exists();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `unidades/${unitId}`);
+    } catch (serverErr) {
+      const msg = serverErr instanceof Error ? serverErr.message.toLowerCase() : '';
+      if (msg.includes('offline') || msg.includes('unavailable')) {
+        try {
+          const cachedSnap = await getDoc(doc(db, 'unidades', unitId));
+          existsInCloud = cachedSnap.exists();
+        } catch (error) {
+          handleFirestoreError(error, OperationType.GET, `unidades/${unitId}`);
+        }
+      } else {
+        handleFirestoreError(serverErr, OperationType.GET, `unidades/${unitId}`);
+      }
     }
 
     // Fase 1: grava e confirma no servidor o documento principal da unidade
