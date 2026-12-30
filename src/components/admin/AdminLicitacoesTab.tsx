@@ -96,9 +96,10 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Modal de Importação com IA
+  // Modal de Importação (PDF local / Texto / IA Gratuita JSON)
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiReviewNotice, setAiReviewNotice] = useState(false);
+  const [importReviewDetail, setImportReviewDetail] = useState('');
 
   // Formulário de Licitações
   const [editId, setEditId] = useState<string | null>(null);
@@ -171,6 +172,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setCaminhoDrive('');
     setPreenchidoPorIa(false);
     setAiReviewNotice(false);
+    setImportReviewDetail('');
   };
 
   const handleApplyAiExtraction = (payload: EditalImportCompletionPayload) => {
@@ -197,10 +199,15 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setDataImportacao(payload.data_importacao);
     setLinkDrive(payload.link_drive);
     setCaminhoDrive(payload.caminho_drive);
-    setPreenchidoPorIa(true);
+    setPreenchidoPorIa(payload.sourceMethod === 'ia_json');
     setAiReviewNotice(true);
+    setImportReviewDetail(payload.detailNote || '');
 
-    onNotify('Dados do edital preenchidos pela IA. Revise os campos antes de salvar.');
+    onNotify(
+      payload.sourceMethod === 'ia_json'
+        ? 'Dados importados do JSON da IA. Revise os campos antes de salvar.'
+        : 'Dados extraídos localmente no navegador. Revise e complemente os campos antes de salvar.'
+    );
     window.setTimeout(() => {
       formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 80);
@@ -378,7 +385,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
               Módulo de Licitações e Análise de Editais
             </h2>
             <p className="mt-0.5 text-xs text-slate-600">
-              Cadastre editais manualmente ou use a inteligência artificial para ler o PDF / preâmbulo e preencher o formulário automaticamente para sua revisão.
+              Cadastre editais manualmente, leia o PDF diretamente no navegador ou importe o JSON gerado no Gemini gratuito para preenchimento automático.
             </p>
           </div>
         </div>
@@ -399,7 +406,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
             className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white shadow-xs hover:bg-[#004b7d] cursor-pointer"
           >
             <Sparkles className="h-4 w-4" />
-            Importar Edital com IA
+            Importar Edital (PDF / IA)
           </button>
         </div>
       </div>
@@ -444,7 +451,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
               {editId ? 'Editar Licitação' : 'Cadastrar Nova Licitação / Edital'}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Preencha os campos abaixo ou utilize &ldquo;Importar Edital com IA&rdquo; para extrair dados do PDF/texto.
+              Preencha os campos abaixo ou utilize &ldquo;Importar Edital (PDF / IA)&rdquo; para ler o PDF localmente ou colar o JSON do Gemini gratuito.
             </p>
           </div>
           {!editId && (
@@ -454,19 +461,24 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00609e]/30 bg-[#e6f2fb] px-3 text-xs font-semibold text-[#00609e] hover:bg-[#d5eaf8] cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Importar Edital com IA
+              Importar Edital (PDF / IA)
             </button>
           )}
         </div>
 
-        {/* Aviso discreto pós-preenchimento por IA */}
+        {/* Aviso discreto pós-preenchimento automático */}
         {aiReviewNotice && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-900">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#00609e]" />
-              <span>
-                <strong>Dados preenchidos automaticamente pela IA</strong> — revise antes de salvar.
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-900">
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00609e]" />
+              <div>
+                <p>
+                  <strong>Dados preenchidos automaticamente</strong> — revise antes de salvar.
+                </p>
+                {importReviewDetail && (
+                  <p className="mt-0.5 text-[11px] text-sky-800/80">{importReviewDetail}</p>
+                )}
+              </div>
             </div>
             <button
               type="button"
@@ -850,7 +862,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
             </p>
             {records.length === 0 && (
               <p className="text-xs text-slate-500">
-                Clique em <strong>Importar Edital com IA</strong> acima para ler um PDF ou colar o preâmbulo do edital.
+                Clique em <strong>Importar Edital (PDF / IA)</strong> acima para ler um PDF localmente ou importar o JSON do Gemini gratuito.
               </p>
             )}
           </div>
