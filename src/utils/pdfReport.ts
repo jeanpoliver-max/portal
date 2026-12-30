@@ -251,19 +251,21 @@ export async function generateDashboardPdfReport(payload: PdfReportPayload): Pro
   doc.text(splitFilter, margin + 3, cursorY + 5);
   cursorY += filterBoxH + 6;
 
-  // Auto-generated Executive Summary
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.text('Resumo Executivo Automático do Recorte', margin, cursorY);
-  cursorY += 4.5;
+  // Auto-generated Executive Summary (only when records exist in the filtered scope)
+  if (payload.autoSummary.trim()) {
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('Resumo Executivo Automático do Recorte', margin, cursorY);
+    cursorY += 4.5;
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.2);
-  doc.setTextColor(51, 65, 85);
-  const summaryLines = doc.splitTextToSize(payload.autoSummary, contentWidth);
-  doc.text(summaryLines, margin, cursorY);
-  cursorY += summaryLines.length * 4.4 + 4;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.2);
+    doc.setTextColor(51, 65, 85);
+    const summaryLines = doc.splitTextToSize(payload.autoSummary, contentWidth);
+    doc.text(summaryLines, margin, cursorY);
+    cursorY += summaryLines.length * 4.4 + 4;
+  }
 
   if (payload.managementAnalysis.trim()) {
     doc.setFont('helvetica', 'bold');

@@ -465,29 +465,57 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `No recorte selecionado (${filterContextText}), registraram-se ${formatNumberBR(
-        totalAtend
-      )} atendimentos UPA 24h frente à meta de ${formatNumberBR(
-        totalMetaAtend
-      )} (${calcAtend.atingimento_pct}%, diferença de ${formatDiffBR(
-        calcAtend.diferenca
-      )}). Em especialidades, efetivaram-se ${formatNumberBR(
-        totalEspReal
-      )} consultas de ${formatNumberBR(
-        totalAgendados
-      )} agendadas (absenteísmo calculado de ${formatNumberBR(
-        espAgenda.absenteismo_pct,
-        1
-      )}%). O diagnóstico eletivo somou ${formatNumberBR(
-        diagReal
-      )} exames (meta ${formatNumberBR(
-        diagMeta
-      )}). Na Ouvidoria, o índice calculado foi de ${formatNumberBR(
-        ouvCalc.satisfacao_pct,
-        1
-      )}% (${formatDiffBR(ouvCalc.diferenca_meta_pp, 'p.p.', 1)} frente à meta de ${
-        db.meta_ouvidoria_pct
-      }%).`;
+      const hasResumoRecords =
+        unifiedItems.length > 0 ||
+        espRows.length > 0 ||
+        diagRows.length > 0 ||
+        ouvCalc.total_manifestacoes > 0;
+      if (hasResumoRecords) {
+        const parts: string[] = [];
+        if (atendItems.length > 0) {
+          parts.push(
+            `registraram-se ${formatNumberBR(totalAtend)} atendimentos frente à meta de ${formatNumberBR(
+              totalMetaAtend
+            )} (${calcAtend.atingimento_pct}%, diferença de ${formatDiffBR(calcAtend.diferenca)})`
+          );
+        }
+        if (espRows.length > 0) {
+          parts.push(
+            `em especialidades efetivaram-se ${formatNumberBR(
+              totalEspReal
+            )} consultas de ${formatNumberBR(
+              totalAgendados
+            )} agendadas (absenteísmo calculado de ${formatNumberBR(
+              espAgenda.absenteismo_pct,
+              1
+            )}%)`
+          );
+        }
+        if (diagRows.length > 0) {
+          parts.push(
+            `o diagnóstico eletivo somou ${formatNumberBR(diagReal)} exames (meta ${formatNumberBR(
+              diagMeta
+            )})`
+          );
+        }
+        if (ouvCalc.total_manifestacoes > 0) {
+          parts.push(
+            `na Ouvidoria o índice calculado foi de ${formatNumberBR(
+              ouvCalc.satisfacao_pct,
+              1
+            )}% (${formatDiffBR(ouvCalc.diferenca_meta_pp, 'p.p.', 1)} frente à meta de ${
+              db.meta_ouvidoria_pct
+            }%)`
+          );
+        }
+        if (parts.length > 0) {
+          autoSummary = `No recorte selecionado (${filterContextText}), ${parts.join('; ')}.`;
+        } else {
+          autoSummary = `No recorte selecionado (${filterContextText}), foram consolidados ${formatNumberBR(
+            unifiedItems.length
+          )} registro(s) de indicadores.`;
+        }
+      }
     } else if (activeTopic === 'visao_mensal') {
       const mensalOnly = indicadores.filter((i) => i.modulo === 'mensal');
       const sourceMensal =
@@ -577,11 +605,13 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `A visão temporal (${filterContextText}) consolida ${mensalInd.length} lançamentos, totalizando ${formatNumberBR(
-        totalReal
-      )} realizados frente à meta somada de ${formatNumberBR(
-        totalMeta
-      )} (${calcGlobal.atingimento_pct}%).`;
+      if (mensalInd.length > 0) {
+        autoSummary = `A visão temporal (${filterContextText}) consolida ${mensalInd.length} lançamentos, totalizando ${formatNumberBR(
+          totalReal
+        )} realizados frente à meta somada de ${formatNumberBR(
+          totalMeta
+        )} (${calcGlobal.atingimento_pct}%).`;
+      }
     } else if (activeTopic === 'producao_assistencial') {
       const assist = producaoEsp.filter((p) => p.tipo === 'assistencial');
       const totalReal = assist.reduce((acc, a) => acc + a.realizados, 0);
@@ -663,13 +693,15 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `A Produção Assistencial (${filterContextText}) somou ${formatNumberBR(
-        totalReal
-      )} atendimentos realizados contra a meta de ${formatNumberBR(
-        totalMeta
-      )}, representando ${calc.atingimento_pct}% de atingimento e diferença de ${formatDiffBR(
-        calc.diferenca
-      )} atendimentos.`;
+      if (assist.length > 0) {
+        autoSummary = `A Produção Assistencial (${filterContextText}) somou ${formatNumberBR(
+          totalReal
+        )} atendimentos realizados contra a meta de ${formatNumberBR(
+          totalMeta
+        )}, representando ${calc.atingimento_pct}% de atingimento e diferença de ${formatDiffBR(
+          calc.diferenca
+        )} atendimentos.`;
+      }
     } else if (activeTopic === 'servicos_agenda') {
       const espAndDiag = producaoEsp.filter(
         (p) => p.tipo === 'especialidade' || p.tipo === 'diagnostico'
@@ -765,20 +797,22 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `Nos Serviços Especializados (${filterContextText}), ofertaram-se ${formatNumberBR(
-        totalVagas
-      )} vagas com ${formatNumberBR(totalAgend)} agendamentos e ${formatNumberBR(
-        totalEspReal
-      )} consultas realizadas, resultando em ${formatNumberBR(
-        agendaCalc.faltas
-      )} faltas calculadas (${formatNumberBR(
-        agendaCalc.absenteismo_pct,
-        1
-      )}% de absenteísmo). Em diagnóstico eletivo, realizaram-se ${formatNumberBR(
-        usgReal
-      )} ultrassonografias (meta ${formatNumberBR(usgMeta)}) e ${formatNumberBR(
-        rxReal
-      )} raios-X eletivos (meta ${formatNumberBR(rxMeta)}).`;
+      if (espAndDiag.length > 0) {
+        autoSummary = `Nos Serviços Especializados (${filterContextText}), ofertaram-se ${formatNumberBR(
+          totalVagas
+        )} vagas com ${formatNumberBR(totalAgend)} agendamentos e ${formatNumberBR(
+          totalEspReal
+        )} consultas realizadas, resultando em ${formatNumberBR(
+          agendaCalc.faltas
+        )} faltas calculadas (${formatNumberBR(
+          agendaCalc.absenteismo_pct,
+          1
+        )}% de absenteísmo). Em diagnóstico eletivo, realizaram-se ${formatNumberBR(
+          usgReal
+        )} ultrassonografias (meta ${formatNumberBR(usgMeta)}) e ${formatNumberBR(
+          rxReal
+        )} raios-X eletivos (meta ${formatNumberBR(rxMeta)}).`;
+      }
     } else if (activeTopic === 'producao_medica') {
       const totalProd = producaoMed.reduce((acc, m) => acc + m.quantidade_realizada, 0);
       const totalMeta = producaoMed.reduce((acc, m) => acc + (m.meta_referencia || 0), 0);
@@ -855,11 +889,13 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `A Produção Médica (${filterContextText}) somou ${formatNumberBR(
-        totalProd
-      )} atendimentos e exames entre ${profissionaisUnicos} frentes/profissionais cadastrados${
-        totalMeta > 0 ? ` (${calc.atingimento_pct}% da meta de referência de ${formatNumberBR(totalMeta)})` : ''
-      }.`;
+      if (producaoMed.length > 0) {
+        autoSummary = `A Produção Médica (${filterContextText}) somou ${formatNumberBR(
+          totalProd
+        )} atendimentos e exames entre ${profissionaisUnicos} frentes/profissionais cadastrados${
+          totalMeta > 0 ? ` (${calc.atingimento_pct}% da meta de referência de ${formatNumberBR(totalMeta)})` : ''
+        }.`;
+      }
     } else if (activeTopic === 'ouvidoria') {
       const sums = ouvidoria.reduce(
         (acc, o) => ({
@@ -961,16 +997,18 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `A Ouvidoria (${filterContextText}) apurou ${formatNumberBR(
-        calc.total_manifestacoes
-      )} manifestações (${sums.ms} Muito Satisfatório, ${sums.s} Satisfatório, ${sums.reg} Regular e ${sums.ruim} Ruim), totalizando ${formatNumberBR(
-        calc.satisfacao_pct,
-        1
-      )}% de satisfação positiva frente à meta de ${db.meta_ouvidoria_pct}% (${formatDiffBR(
-        calc.diferenca_meta_pp,
-        'p.p.',
-        1
-      )}).`;
+      if (ouvidoria.length > 0 && calc.total_manifestacoes > 0) {
+        autoSummary = `A Ouvidoria (${filterContextText}) apurou ${formatNumberBR(
+          calc.total_manifestacoes
+        )} manifestações (${sums.ms} Muito Satisfatório, ${sums.s} Satisfatório, ${sums.reg} Regular e ${sums.ruim} Ruim), totalizando ${formatNumberBR(
+          calc.satisfacao_pct,
+          1
+        )}% de satisfação positiva frente à meta de ${db.meta_ouvidoria_pct}% (${formatDiffBR(
+          calc.diferenca_meta_pp,
+          'p.p.',
+          1
+        )}).`;
+      }
     } else if (activeTopic === 'educacao_permanente') {
       const edu = indicadores.filter((i) => i.modulo === 'educacao');
       const totalReal = edu.reduce((acc, i) => acc + i.valor_realizado, 0);
@@ -1051,13 +1089,15 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `A Educação Permanente (${filterContextText}) executou ${formatNumberBR(
-        totalReal
-      )} atividade(s) frente à meta de ${formatNumberBR(
-        totalMeta
-      )}, resultando em ${calc.atingimento_pct}% de cumprimento (diferença de ${formatDiffBR(
-        calc.diferenca
-      )}).`;
+      if (edu.length > 0) {
+        autoSummary = `A Educação Permanente (${filterContextText}) executou ${formatNumberBR(
+          totalReal
+        )} atividade(s) frente à meta de ${formatNumberBR(
+          totalMeta
+        )}, resultando em ${calc.atingimento_pct}% de cumprimento (diferença de ${formatDiffBR(
+          calc.diferenca
+        )}).`;
+      }
     } else if (activeTopic === 'alertas_encaminhamentos') {
       const criticos = alertas.filter((a) => a.prioridade === 'critica').length;
       const altas = alertas.filter((a) => a.prioridade === 'alta').length;
@@ -1112,7 +1152,9 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         ];
       });
 
-      autoSummary = `No módulo de Alertas Críticos e Encaminhamentos (${filterContextText}), constam ${alertas.length} registros, sendo ${criticos} de prioridade crítica e ${altas} de prioridade alta.`;
+      if (alertas.length > 0) {
+        autoSummary = `No módulo de Alertas Críticos e Encaminhamentos (${filterContextText}), constam ${alertas.length} registros, sendo ${criticos} de prioridade crítica e ${altas} de prioridade alta.`;
+      }
     } else {
       const pdfScope: ContractPdfScope =
         contractFilterMode === 'historico' ? 'inativos' : contractFilterMode;
@@ -1129,7 +1171,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       tableTitle = pdfBuilt.tableTitle;
       tableHeaders = pdfBuilt.tableHeaders;
       tableRows = pdfBuilt.tableRows;
-      autoSummary = pdfBuilt.autoSummary;
+      autoSummary = contratosFiltered.length > 0 ? pdfBuilt.autoSummary : '';
     }
 
     return {
@@ -1445,16 +1487,22 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
       )}
 
       {/* Auto Summary & Registered Management Reading */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-teal-800">
-            <TrendingUp className="h-4 w-4" />
-            <span>Síntese Automática do Recorte Filtrado</span>
+      <div
+        className={`grid grid-cols-1 gap-4 ${
+          viewModel.autoSummary ? 'lg:grid-cols-2' : ''
+        }`}
+      >
+        {viewModel.autoSummary && (
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-teal-800">
+              <TrendingUp className="h-4 w-4" />
+              <span>Síntese Automática do Recorte Filtrado</span>
+            </div>
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-700">
+              {viewModel.autoSummary}
+            </p>
           </div>
-          <p className="mt-2.5 text-sm leading-relaxed text-slate-700">
-            {viewModel.autoSummary}
-          </p>
-        </div>
+        )}
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#00609e]">
