@@ -344,6 +344,7 @@ export async function analyzeEditalWithAi(
   try {
     response = await fetch(endpointUrl, {
       method: 'POST',
+      credentials: configuredBase ? 'omit' : 'include',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
@@ -371,9 +372,21 @@ export async function analyzeEditalWithAi(
         payload.mode === 'pdf'
       );
     }
+    const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    const isStaticGithubHost =
+      !configuredBase &&
+      (host.includes('hemeragestao.com.br') || host.includes('github.io'));
+
+    if (isStaticGithubHost) {
+      throw new EditalAiError(
+        'Você está acessando pelo GitHub Pages (portal.hemeragestao.com.br), que é estático e não executa a IA. Para usar o Importar Edital com IA sem custo, faça a importação pela aba de Preview aqui dentro do AI Studio — ao salvar, ela aparece automaticamente no portal.',
+        false
+      );
+    }
+
     throw new EditalAiError(
-      'A análise automática com IA precisa do servidor do portal (Cloud Run / AI Studio) e não roda no GitHub Pages estático. Acesse pelo endereço do servidor publicado ou preencha o cadastro manualmente.',
-      false
+      `O servidor retornou uma resposta inesperada (HTTP ${response.status} em ${host || 'preview'}). Atualize o preview do AI Studio (F5) e tente novamente.`,
+      payload.mode === 'pdf'
     );
   }
 

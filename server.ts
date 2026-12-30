@@ -551,8 +551,8 @@ async function startServer() {
     }
   });
 
-  // Trata erro de payload muito grande vindo do express.json
-  app.use((err: unknown, _req: Request, res: Response, next: (e?: unknown) => void) => {
+  // Trata erro de payload muito grande ou qualquer erro em rotas /api como JSON
+  app.use((err: unknown, req: Request, res: Response, next: (e?: unknown) => void) => {
     if (
       err &&
       typeof err === 'object' &&
@@ -562,6 +562,15 @@ async function startServer() {
       res.status(413).json({
         error:
           'O arquivo PDF selecionado é muito grande para envio direto. Use a aba "Colar Texto / Primeira Página" com o texto do objeto e preâmbulo do edital.',
+        suggestTextMode: true,
+      });
+      return;
+    }
+    if (req.path.startsWith('/api/')) {
+      const msg = err instanceof Error ? err.message : 'Erro interno ao processar requisição.';
+      console.error('[api-error]', req.path, msg);
+      res.status(400).json({
+        error: 'Não foi possível processar o envio para análise com IA. Tente novamente ou use a aba "Colar Texto / Primeira Página".',
         suggestTextMode: true,
       });
       return;
