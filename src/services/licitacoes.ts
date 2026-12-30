@@ -331,10 +331,18 @@ export async function analyzeEditalWithAi(
   }
 
   const idToken = await currentUser.getIdToken();
+  const configuredBase = (
+    (import.meta.env.VITE_API_BASE_URL as string | undefined) || ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const endpointUrl = configuredBase
+    ? `${configuredBase}/api/licitacoes/analisar-edital`
+    : '/api/licitacoes/analisar-edital';
 
   let response: Response;
   try {
-    response = await fetch('/api/licitacoes/analisar-edital', {
+    response = await fetch(endpointUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -351,8 +359,20 @@ export async function analyzeEditalWithAi(
 
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
+    if (response.status === 413) {
+      throw new EditalAiError(
+        'O arquivo PDF excede o limite aceito pelo servidor. Use a aba "Colar Texto / Primeira Página" com o preâmbulo e o objeto do edital.',
+        true
+      );
+    }
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new EditalAiError(
+        'O servidor de análise com IA está iniciando ou temporariamente ocupado. Aguarde alguns segundos e clique novamente.',
+        payload.mode === 'pdf'
+      );
+    }
     throw new EditalAiError(
-      'O serviço de análise automática com IA não está disponível neste endereço estático. Utilize o ambiente do servidor do portal ou preencha o cadastro manualmente.',
+      'A análise automática com IA precisa do servidor do portal (Cloud Run / AI Studio) e não roda no GitHub Pages estático. Acesse pelo endereço do servidor publicado ou preencha o cadastro manualmente.',
       false
     );
   }
