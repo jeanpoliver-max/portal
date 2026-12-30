@@ -1862,6 +1862,7 @@ export default function App() {
                   portalUser={portalUser}
                   unitPermissions={activeAdminPermissions}
                   onAuditAction={handleAuditAction}
+                  onNotify={showToast}
                   onLockAdmin={() => {
                     setActiveView('portal');
                   }}

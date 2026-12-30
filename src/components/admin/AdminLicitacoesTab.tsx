@@ -1,0 +1,1019 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Edit3,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Gavel,
+  HardDrive,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import {
+  ESTADOS_BR,
+  LICITACAO_MODALIDADES,
+  LICITACAO_STATUS_ANALISE,
+  deleteLicitacao,
+  listLicitacoes,
+  saveLicitacao,
+} from '../../services/licitacoes';
+import {
+  DashboardUnitDatabase,
+  LicitacaoModalidade,
+  LicitacaoRecord,
+  LicitacaoStatusAnalise,
+  PortalUser,
+} from '../../types/dashboard';
+import { formatCurrencyBR, formatFileSizeBR } from '../../utils/temporal';
+import {
+  EditalImportCompletionPayload,
+  ImportEditalAiModal,
+} from './ImportEditalAiModal';
+
+interface AdminLicitacoesTabProps {
+  portalUser: PortalUser;
+  units: DashboardUnitDatabase[];
+  activeUnitId: string;
+  canDelete: boolean;
+  onNotify: (msg: string) => void;
+}
+
+function formatDateTimeDisplay(val: string): string {
+  if (!val) return 'Não informada';
+  // YYYY-MM-DDTHH:mm
+  const localMatch = val.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (localMatch) {
+    return `${localMatch[3]}/${localMatch[2]}/${localMatch[1]} às ${localMatch[4]}:${localMatch[5]}`;
+  }
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return val;
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getStatusBadgeClasses(status: LicitacaoStatusAnalise): string {
+  switch (status) {
+    case 'Em Análise':
+      return 'border-sky-200 bg-sky-50 text-sky-800';
+    case 'Apto / Participar':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-800';
+    case 'Em Disputa':
+      return 'border-indigo-200 bg-indigo-50 text-indigo-800';
+    case 'Homologado':
+      return 'border-teal-200 bg-teal-50 text-teal-800';
+    case 'Descartado':
+      return 'border-red-200 bg-red-50 text-red-700';
+    case 'Encerrado':
+      return 'border-slate-200 bg-slate-100 text-slate-600';
+    default:
+      return 'border-amber-200 bg-amber-50 text-amber-800';
+  }
+}
+
+export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
+  portalUser,
+  units,
+  activeUnitId,
+  canDelete,
+  onNotify,
+}) => {
+  const [records, setRecords] = useState<LicitacaoRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Modal de Importação com IA
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiReviewNotice, setAiReviewNotice] = useState(false);
+
+  // Formulário de Licitações
+  const [editId, setEditId] = useState<string | null>(null);
+  const [numeroEdital, setNumeroEdital] = useState('');
+  const [orgao, setOrgao] = useState('');
+  const [estado, setEstado] = useState('');
+  const [municipio, setMunicipio] = useState('');
+  const [modalidade, setModalidade] = useState<LicitacaoModalidade>('Pregão Eletrônico');
+  const [dataSessao, setDataSessao] = useState('');
+  const [valorEstimado, setValorEstimado] = useState('');
+  const [resumo, setResumo] = useState('');
+  const [statusAnalise, setStatusAnalise] = useState<LicitacaoStatusAnalise>('Não Analisado');
+  const [unidadeId, setUnidadeId] = useState('');
+  const [observacoes, setObservacoes] = useState('');
+
+  // Campos de rastreio
+  const [arquivoOrigem, setArquivoOrigem] = useState('');
+  const [arquivoTamanhoBytes, setArquivoTamanhoBytes] = useState<number | null>(null);
+  const [origemCarregamento, setOrigemCarregamento] = useState('');
+  const [dataImportacao, setDataImportacao] = useState('');
+  const [linkDrive, setLinkDrive] = useState('');
+  const [caminhoDrive, setCaminhoDrive] = useState('');
+  const [preenchidoPorIa, setPreenchidoPorIa] = useState(false);
+
+  // Filtros da listagem
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterUf, setFilterUf] = useState('');
+  const [filterModalidade, setFilterModalidade] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const formRef = useRef<HTMLFormElement | null>(null);
+
+  const loadAll = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const items = await listLicitacoes();
+      setRecords(items);
+    } catch (err) {
+      console.error('Erro ao carregar licitações:', err);
+      setLoadError('Não foi possível carregar as licitações da nuvem.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  const resetForm = () => {
+    setEditId(null);
+    setNumeroEdital('');
+    setOrgao('');
+    setEstado('');
+    setMunicipio('');
+    setModalidade('Pregão Eletrônico');
+    setDataSessao('');
+    setValorEstimado('');
+    setResumo('');
+    setStatusAnalise('Não Analisado');
+    setUnidadeId('');
+    setObservacoes('');
+    setArquivoOrigem('');
+    setArquivoTamanhoBytes(null);
+    setOrigemCarregamento('');
+    setDataImportacao('');
+    setLinkDrive('');
+    setCaminhoDrive('');
+    setPreenchidoPorIa(false);
+    setAiReviewNotice(false);
+  };
+
+  const handleApplyAiExtraction = (payload: EditalImportCompletionPayload) => {
+    const { extracted } = payload;
+    setEditId(null);
+    setNumeroEdital(extracted.numero_edital || '');
+    setOrgao(extracted.orgao || '');
+    setEstado(extracted.estado || '');
+    setMunicipio(extracted.municipio || '');
+    setModalidade(extracted.modalidade || 'Outro');
+    setDataSessao(extracted.data_sessao || '');
+    setValorEstimado(
+      extracted.valor_estimado !== null && extracted.valor_estimado !== undefined
+        ? String(extracted.valor_estimado)
+        : ''
+    );
+    setResumo(extracted.resumo || '');
+
+    // Campos automáticos de rastreio e status padrão pós-importação
+    setStatusAnalise('Em Análise');
+    setArquivoOrigem(payload.arquivo_origem);
+    setArquivoTamanhoBytes(payload.arquivo_tamanho_bytes);
+    setOrigemCarregamento(payload.origem_carregamento);
+    setDataImportacao(payload.data_importacao);
+    setLinkDrive(payload.link_drive);
+    setCaminhoDrive(payload.caminho_drive);
+    setPreenchidoPorIa(true);
+    setAiReviewNotice(true);
+
+    onNotify('Dados do edital preenchidos pela IA. Revise os campos antes de salvar.');
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
+  const handleStartEdit = (rec: LicitacaoRecord) => {
+    setEditId(rec.id);
+    setNumeroEdital(rec.numero_edital);
+    setOrgao(rec.orgao);
+    setEstado(rec.estado);
+    setMunicipio(rec.municipio);
+    setModalidade(rec.modalidade);
+    setDataSessao(rec.data_sessao);
+    setValorEstimado(rec.valor_estimado !== null ? String(rec.valor_estimado) : '');
+    setResumo(rec.resumo);
+    setStatusAnalise(rec.status_analise);
+    setUnidadeId(rec.unidade_id || '');
+    setObservacoes(rec.observacoes || '');
+    setArquivoOrigem(rec.arquivo_origem || '');
+    setArquivoTamanhoBytes(rec.arquivo_tamanho_bytes);
+    setOrigemCarregamento(rec.origem_carregamento || '');
+    setDataImportacao(rec.data_importacao || '');
+    setLinkDrive(rec.link_drive || '');
+    setCaminhoDrive(rec.caminho_drive || '');
+    setPreenchidoPorIa(rec.preenchido_por_ia);
+    setAiReviewNotice(false);
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!numeroEdital.trim() && !orgao.trim()) {
+      onNotify('Informe ao menos o Número do Edital ou o Órgão contratante.');
+      return;
+    }
+
+    const parsedValor =
+      valorEstimado.trim() === ''
+        ? null
+        : Number(valorEstimado.replace(/\./g, '').replace(',', '.'));
+    const safeValor =
+      parsedValor !== null && Number.isFinite(parsedValor) && parsedValor >= 0
+        ? parsedValor
+        : valorEstimado.trim() !== '' && Number.isFinite(Number(valorEstimado))
+        ? Math.max(0, Number(valorEstimado))
+        : null;
+
+    const matchedUnit = units.find((u) => u.id === unidadeId);
+    const trimmedLink = linkDrive.trim();
+    if (trimmedLink && !/^https?:\/\//i.test(trimmedLink)) {
+      onNotify('O Link do Google Drive deve começar com https:// (ou utilize o campo Caminho / Pasta).');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const saved = await saveLicitacao(
+        {
+          id: editId || undefined,
+          numero_edital: numeroEdital.trim(),
+          orgao: orgao.trim(),
+          estado: estado.trim().toUpperCase(),
+          municipio: municipio.trim(),
+          modalidade,
+          data_sessao: dataSessao.trim(),
+          valor_estimado: safeValor,
+          resumo: resumo.trim(),
+          status_analise: statusAnalise,
+          arquivo_origem: arquivoOrigem.trim() || 'Cadastro manual',
+          arquivo_tamanho_bytes: arquivoTamanhoBytes,
+          origem_carregamento: origemCarregamento.trim() || 'Cadastro manual',
+          data_importacao: dataImportacao.trim(),
+          link_drive: trimmedLink,
+          caminho_drive: caminhoDrive.trim(),
+          unidade_id: matchedUnit?.id || '',
+          unidade_nome: matchedUnit?.unidade.nome || '',
+          preenchido_por_ia: preenchidoPorIa,
+          observacoes: observacoes.trim(),
+        },
+        portalUser
+      );
+
+      setRecords((prev) =>
+        editId ? prev.map((r) => (r.id === saved.id ? saved : r)) : [saved, ...prev]
+      );
+      onNotify(
+        editId
+          ? `Licitação ${saved.numero_edital || saved.orgao} atualizada na nuvem.`
+          : `Licitação ${saved.numero_edital || saved.orgao} salva na nuvem.`
+      );
+      resetForm();
+    } catch (err) {
+      console.error('Erro ao salvar licitação:', err);
+      onNotify(
+        err instanceof Error ? err.message : 'Não foi possível salvar a licitação na nuvem.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (rec: LicitacaoRecord) => {
+    if (!canDelete) return;
+    setDeletingId(rec.id);
+    try {
+      await deleteLicitacao(rec, portalUser);
+      setRecords((prev) => prev.filter((r) => r.id !== rec.id));
+      if (editId === rec.id) resetForm();
+      onNotify(`Licitação ${rec.numero_edital || rec.orgao} excluída.`);
+    } catch (err) {
+      console.error('Erro ao excluir licitação:', err);
+      onNotify('Não foi possível excluir a licitação.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const filteredRecords = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return records.filter((rec) => {
+      if (filterUf && rec.estado !== filterUf) return false;
+      if (filterModalidade && rec.modalidade !== filterModalidade) return false;
+      if (filterStatus && rec.status_analise !== filterStatus) return false;
+      if (q) {
+        const hay = [
+          rec.numero_edital,
+          rec.orgao,
+          rec.municipio,
+          rec.estado,
+          rec.resumo,
+          rec.arquivo_origem,
+          rec.caminho_drive,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [records, searchQuery, filterUf, filterModalidade, filterStatus]);
+
+  const kpis = useMemo(() => {
+    const emAnalise = records.filter((r) => r.status_analise === 'Em Análise').length;
+    const aptosOuDisputa = records.filter(
+      (r) => r.status_analise === 'Apto / Participar' || r.status_analise === 'Em Disputa'
+    ).length;
+    const valorTotal = records.reduce(
+      (acc, r) => acc + (typeof r.valor_estimado === 'number' ? r.valor_estimado : 0),
+      0
+    );
+    return {
+      total: records.length,
+      emAnalise,
+      aptosOuDisputa,
+      valorTotal,
+    };
+  }, [records]);
+
+  const parsedValorPreview = useMemo(() => {
+    if (!valorEstimado.trim()) return null;
+    const n = Number(valorEstimado.replace(',', '.'));
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }, [valorEstimado]);
+
+  return (
+    <div className="space-y-6">
+      {/* Faixa superior de ação com Importar Edital com IA */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#00609e]/25 bg-gradient-to-r from-[#f0f7fc] to-white p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#00609e] text-white">
+            <Gavel className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900">
+              Módulo de Licitações e Análise de Editais
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Cadastre editais manualmente ou use a inteligência artificial para ler o PDF / preâmbulo e preencher o formulário automaticamente para sua revisão.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            disabled={loading}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </button>
+          <button
+            type="button"
+            onClick={() => setAiModalOpen(true)}
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white shadow-xs hover:bg-[#004b7d] cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4" />
+            Importar Edital com IA
+          </button>
+        </div>
+      </div>
+
+      {/* Resumo de KPIs */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500">Editais Cadastrados</p>
+          <p className="mt-1 font-display text-xl font-bold text-slate-900 tabular-nums">
+            {kpis.total}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500">Em Análise</p>
+          <p className="mt-1 font-display text-xl font-bold text-[#00609e] tabular-nums">
+            {kpis.emAnalise}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500">Aptos / Em Disputa</p>
+          <p className="mt-1 font-display text-xl font-bold text-emerald-700 tabular-nums">
+            {kpis.aptosOuDisputa}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500">Volume Estimado Total</p>
+          <p className="mt-1 font-display text-lg font-bold text-slate-900 tabular-nums">
+            {formatCurrencyBR(kpis.valorTotal)}
+          </p>
+        </div>
+      </div>
+
+      {/* Formulário de Cadastro / Edição */}
+      <form
+        ref={formRef}
+        onSubmit={(e) => void handleSubmit(e)}
+        className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="font-display text-base font-semibold text-slate-900">
+              {editId ? 'Editar Licitação' : 'Cadastrar Nova Licitação / Edital'}
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Preencha os campos abaixo ou utilize &ldquo;Importar Edital com IA&rdquo; para extrair dados do PDF/texto.
+            </p>
+          </div>
+          {!editId && (
+            <button
+              type="button"
+              onClick={() => setAiModalOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00609e]/30 bg-[#e6f2fb] px-3 text-xs font-semibold text-[#00609e] hover:bg-[#d5eaf8] cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Importar Edital com IA
+            </button>
+          )}
+        </div>
+
+        {/* Aviso discreto pós-preenchimento por IA */}
+        {aiReviewNotice && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-900">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#00609e]" />
+              <span>
+                <strong>Dados preenchidos automaticamente pela IA</strong> — revise antes de salvar.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiReviewNotice(false)}
+              className="text-[11px] font-medium text-sky-700 hover:underline cursor-pointer"
+            >
+              Ocultar aviso
+            </button>
+          </div>
+        )}
+
+        {/* Linha 1: Número, Modalidade, Status */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Nº do Edital / Processo *
+            </label>
+            <input
+              type="text"
+              value={numeroEdital}
+              onChange={(e) => setNumeroEdital(e.target.value)}
+              placeholder="Ex.: PE 014/2026 ou Processo 120/2026"
+              maxLength={120}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">Modalidade</label>
+            <select
+              value={modalidade}
+              onChange={(e) => setModalidade(e.target.value as LicitacaoModalidade)}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            >
+              {LICITACAO_MODALIDADES.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Status de Análise
+            </label>
+            <select
+              value={statusAnalise}
+              onChange={(e) => setStatusAnalise(e.target.value as LicitacaoStatusAnalise)}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            >
+              {LICITACAO_STATUS_ANALISE.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Linha 2: Órgão, UF, Município */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+          <div className="md:col-span-6">
+            <label className="block text-xs font-semibold text-slate-700">
+              Órgão / Prefeitura / Fundo Municipal *
+            </label>
+            <input
+              type="text"
+              value={orgao}
+              onChange={(e) => setOrgao(e.target.value)}
+              placeholder="Ex.: Fundo Municipal de Saúde de Balneário Barra do Sul"
+              maxLength={240}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700">UF</label>
+            <select
+              value={estado}
+              onChange={(e) => setEstado(e.target.value)}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            >
+              <option value="">—</option>
+              {ESTADOS_BR.map((uf) => (
+                <option key={uf} value={uf}>
+                  {uf}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-4">
+            <label className="block text-xs font-semibold text-slate-700">Município</label>
+            <input
+              type="text"
+              value={municipio}
+              onChange={(e) => setMunicipio(e.target.value)}
+              placeholder="Ex.: Joinville"
+              maxLength={160}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Linha 3: Data da Sessão, Valor Estimado, Unidade Vinculada (opcional) */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Data e Hora da Sessão / Abertura
+            </label>
+            <input
+              type="datetime-local"
+              value={dataSessao}
+              onChange={(e) => setDataSessao(e.target.value)}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Valor Estimado (R$)
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={valorEstimado}
+              onChange={(e) => setValorEstimado(e.target.value)}
+              placeholder="Ex.: 450000.00"
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 font-mono text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
+            {parsedValorPreview !== null && (
+              <p className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
+                {formatCurrencyBR(parsedValorPreview)}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Unidade / Projeto Vinculado (opcional)
+            </label>
+            <select
+              value={unidadeId}
+              onChange={(e) => setUnidadeId(e.target.value)}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            >
+              <option value="">Sem vínculo específico (Geral)</option>
+              {units.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.unidade.nome}
+                  {u.id === activeUnitId ? ' (Ativa)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Resumo Executivo */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700">
+            Resumo Executivo (Objeto, Exigências de Habilitação / Atestados e Prazo / Local)
+          </label>
+          <textarea
+            rows={5}
+            value={resumo}
+            onChange={(e) => setResumo(e.target.value)}
+            maxLength={6000}
+            placeholder="(1) Objeto principal; (2) Principais exigências de habilitação e atestados técnicos; (3) Prazo ou local de execução..."
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed text-slate-900 focus:border-[#00609e] focus:outline-none"
+          />
+        </div>
+
+        {/* Bloco de Rastreio, Origem do Carregamento e Google Drive */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <HardDrive className="h-4 w-4 text-[#00609e]" />
+            <h4 className="text-xs font-bold text-slate-800">
+              Rastreio do Edital e Localização no Google Drive
+            </h4>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Arquivo / Origem
+              </label>
+              <input
+                type="text"
+                value={arquivoOrigem}
+                onChange={(e) => setArquivoOrigem(e.target.value)}
+                placeholder="Ex.: Edital_PE_014_2026.pdf ou Texto colado"
+                maxLength={260}
+                className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Origem do Carregamento (Automático)
+              </label>
+              <input
+                type="text"
+                value={origemCarregamento}
+                onChange={(e) => setOrigemCarregamento(e.target.value)}
+                placeholder="Preenchido automaticamente na importação"
+                maxLength={320}
+                className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-[11px] text-slate-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Data / Hora da Importação
+              </label>
+              <input
+                type="text"
+                readOnly
+                value={dataImportacao ? formatDateTimeDisplay(dataImportacao) : '—'}
+                className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-slate-100 px-3 text-xs text-slate-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Link do Google Drive (URL https://...)
+              </label>
+              <input
+                type="url"
+                value={linkDrive}
+                onChange={(e) => setLinkDrive(e.target.value)}
+                placeholder="https://drive.google.com/file/d/..."
+                maxLength={1000}
+                className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Caminho / Pasta no Drive ou Local (editável)
+              </label>
+              <input
+                type="text"
+                value={caminhoDrive}
+                onChange={(e) => setCaminhoDrive(e.target.value)}
+                placeholder="Ex.: Drive Compartilhado / Licitações 2026 / SC / PE 014"
+                maxLength={500}
+                className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Observações internas */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700">
+            Observações / Encaminhamentos Internos (opcional)
+          </label>
+          <input
+            type="text"
+            value={observacoes}
+            onChange={(e) => setObservacoes(e.target.value)}
+            maxLength={2000}
+            placeholder="Ex.: Verificar certidão técnica junto à engenharia clínica antes do prazo de impugnação..."
+            className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900"
+          />
+        </div>
+
+        {/* Ações do formulário */}
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+          {(editId || aiReviewNotice || numeroEdital || orgao) && (
+            <button
+              type="button"
+              onClick={resetForm}
+              disabled={saving}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              {editId ? 'Cancelar Edição' : 'Limpar Formulário'}
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white hover:bg-[#0B3A47] disabled:opacity-60 cursor-pointer"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Salvando...
+              </>
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" />
+                {editId ? 'Salvar Alterações' : 'Salvar Licitação'}
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+
+      {/* Filtros e Listagem */}
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+          <h3 className="font-display text-sm font-bold text-slate-900">
+            Licitações Cadastradas ({filteredRecords.length})
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar edital, órgão, município..."
+                className="h-8 w-52 rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-xs text-slate-800"
+              />
+            </div>
+
+            <select
+              value={filterUf}
+              onChange={(e) => setFilterUf(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">Todas UFs</option>
+              {ESTADOS_BR.map((uf) => (
+                <option key={uf} value={uf}>
+                  {uf}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterModalidade}
+              onChange={(e) => setFilterModalidade(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">Todas Modalidades</option>
+              {LICITACAO_MODALIDADES.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">Todos Status</option>
+              {LICITACAO_STATUS_ANALISE.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {loadError && (
+          <div className="border-b border-red-100 bg-red-50 px-5 py-3 text-xs font-medium text-red-700">
+            {loadError}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 px-6 py-12 text-xs text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin text-[#00609e]" />
+            Carregando licitações...
+          </div>
+        ) : filteredRecords.length === 0 ? (
+          <div className="px-6 py-12 text-center space-y-2">
+            <FileText className="mx-auto h-8 w-8 text-slate-300" />
+            <p className="text-sm font-medium text-slate-600">
+              {records.length === 0
+                ? 'Nenhuma licitação cadastrada ainda.'
+                : 'Nenhuma licitação encontrada para os filtros aplicados.'}
+            </p>
+            {records.length === 0 && (
+              <p className="text-xs text-slate-500">
+                Clique em <strong>Importar Edital com IA</strong> acima para ler um PDF ou colar o preâmbulo do edital.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filteredRecords.map((rec) => {
+              const isExpanded = expandedId === rec.id;
+              return (
+                <div key={rec.id} className="p-4 sm:p-5 hover:bg-slate-50/60 transition-colors">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#00609e]">
+                          {rec.numero_edital || 'Sem número'}
+                        </span>
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${getStatusBadgeClasses(
+                            rec.status_analise
+                          )}`}
+                        >
+                          {rec.status_analise}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {rec.modalidade}
+                        </span>
+                        {rec.preenchido_por_ia && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#00609e]">
+                            <Sparkles className="h-3 w-3" />
+                            IA
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-sm font-semibold text-slate-900">
+                        {rec.orgao || 'Órgão não informado'}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                        {(rec.municipio || rec.estado) && (
+                          <span>
+                            {[rec.municipio, rec.estado].filter(Boolean).join(' / ')}
+                          </span>
+                        )}
+                        {rec.data_sessao && (
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                            <CalendarClock className="h-3.5 w-3.5 text-[#00609e]" />
+                            Sessão: {formatDateTimeDisplay(rec.data_sessao)}
+                          </span>
+                        )}
+                        <span className="font-mono font-semibold text-slate-800">
+                          {rec.valor_estimado !== null
+                            ? formatCurrencyBR(rec.valor_estimado)
+                            : 'Valor não informado'}
+                        </span>
+                        {rec.unidade_nome && (
+                          <span className="text-[11px] text-[#0F4C5C] font-medium">
+                            Projeto: {rec.unidade_nome}
+                          </span>
+                        )}
+                      </div>
+
+                      {(rec.origem_carregamento || rec.caminho_drive || rec.arquivo_origem) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-500">
+                          {rec.arquivo_origem && (
+                            <span className="inline-flex items-center gap-1">
+                              <FileText className="h-3 w-3" />
+                              {rec.arquivo_origem}
+                              {rec.arquivo_tamanho_bytes
+                                ? ` (${formatFileSizeBR(rec.arquivo_tamanho_bytes)})`
+                                : ''}
+                            </span>
+                          )}
+                          {rec.caminho_drive && (
+                            <span className="inline-flex items-center gap-1">
+                              <FolderOpen className="h-3 w-3" />
+                              {rec.caminho_drive}
+                            </span>
+                          )}
+                          {rec.data_importacao && (
+                            <span>Importado em {formatDateTimeDisplay(rec.data_importacao)}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Ações do registro */}
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {rec.link_drive && /^https?:\/\//i.test(rec.link_drive) && (
+                        <a
+                          href={rec.link_drive}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#00609e] hover:bg-slate-50"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Drive
+                        </a>
+                      )}
+                      {rec.resumo && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedId(isExpanded ? null : rec.id)}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Resumo
+                          {isExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleStartEdit(rec)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        title="Editar licitação"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Editar
+                      </button>
+                      {canDelete &&
+                        (portalUser.role === 'master_admin' ||
+                          rec.created_by_uid === portalUser.uid) && (
+                          <button
+                            type="button"
+                            disabled={deletingId === rec.id}
+                            onClick={() => void handleDelete(rec)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 cursor-pointer"
+                            title="Excluir licitação"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                    </div>
+                  </div>
+
+                  {isExpanded && rec.resumo && (
+                    <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
+                      <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                        Resumo Executivo
+                      </p>
+                      {rec.resumo}
+                      {rec.observacoes && (
+                        <p className="mt-2.5 border-t border-slate-200 pt-2 text-slate-600">
+                          <strong>Observações:</strong> {rec.observacoes}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Modal de Importação de Edital com IA */}
+      <ImportEditalAiModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        onApplyExtraction={handleApplyAiExtraction}
+      />
+    </div>
+  );
+};

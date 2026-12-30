@@ -118,6 +118,46 @@ service cloud.firestore {
       );
     }
 
+    function canAccessLicitacoes() {
+      return isMasterAdmin() || (
+        isActivePortalUser()
+        && ('role' in currentUserData())
+        && currentUserData().role in ['master_admin', 'delegated_manager', 'operator']
+      );
+    }
+
+    function isValidLicitacao(data, licitacaoId) {
+      return isValidId(data.id) && data.id == licitacaoId
+        && data.numero_edital is string && data.numero_edital.size() <= 120
+        && data.orgao is string && data.orgao.size() <= 240
+        && (data.numero_edital.size() >= 1 || data.orgao.size() >= 1)
+        && data.estado is string && data.estado.size() <= 2 && data.estado.matches('^([A-Z]{2})?$')
+        && data.municipio is string && data.municipio.size() <= 160
+        && data.modalidade is string && data.modalidade.size() <= 60
+        && data.modalidade in ['Pregão Eletrônico', 'Concorrência', 'Dispensa', 'Chamamento Público / Credenciamento', 'Outro']
+        && data.data_sessao is string && data.data_sessao.size() <= 16 && data.data_sessao.matches('^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})?$')
+        && (data.valor_estimado == null || (isNonNegNumber(data.valor_estimado) && data.valor_estimado <= 10000000000000))
+        && data.resumo is string && data.resumo.size() <= 6000
+        && data.status_analise is string && data.status_analise.size() <= 40
+        && data.status_analise in ['Não Analisado', 'Em Análise', 'Apto / Participar', 'Descartado', 'Em Disputa', 'Homologado', 'Encerrado']
+        && data.arquivo_origem is string && data.arquivo_origem.size() <= 260
+        && (data.arquivo_tamanho_bytes == null || (data.arquivo_tamanho_bytes is int && data.arquivo_tamanho_bytes >= 0 && data.arquivo_tamanho_bytes <= 200000000))
+        && data.origem_carregamento is string && data.origem_carregamento.size() <= 320
+        && data.data_importacao is string && data.data_importacao.size() <= 40
+        && data.link_drive is string && data.link_drive.size() <= 1000 && data.link_drive.matches('^(https?://.*)?$')
+        && data.caminho_drive is string && data.caminho_drive.size() <= 500
+        && data.unidade_id is string && data.unidade_id.size() <= 128
+        && data.unidade_nome is string && data.unidade_nome.size() <= 200
+        && data.preenchido_por_ia is bool
+        && data.observacoes is string && data.observacoes.size() <= 2000
+        && isValidId(data.created_by_uid)
+        && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160
+        && data.created_at is timestamp
+        && isValidId(data.updated_by_uid)
+        && data.updated_by_nome is string && data.updated_by_nome.size() >= 1 && data.updated_by_nome.size() <= 160
+        && data.updated_at is timestamp;
+    }
+
     function hasInstitutionAccess(instId) {
       return isMasterAdmin() || (
         isActivePortalUser()
@@ -2015,6 +2055,57 @@ service cloud.firestore {
           && canAccessUnitActivityReports(unitId)
           && canDeleteUnitScoped(institutionId, unitId);
       }
+    }
+
+    match /licitacoes/{licitacaoId} {
+      allow get: if isValidId(licitacaoId)
+        && canAccessLicitacoes();
+      allow list: if isMasterAdmin()
+        || (canAccessLicitacoes() && existing().id is string);
+      allow create: if isValidId(licitacaoId)
+        && incoming().keys().hasAll([
+          'id', 'numero_edital', 'orgao', 'estado', 'municipio', 'modalidade',
+          'data_sessao', 'valor_estimado', 'resumo', 'status_analise',
+          'arquivo_origem', 'arquivo_tamanho_bytes', 'origem_carregamento',
+          'data_importacao', 'link_drive', 'caminho_drive', 'unidade_id',
+          'unidade_nome', 'preenchido_por_ia', 'observacoes',
+          'created_by_uid', 'created_by_nome', 'created_at',
+          'updated_by_uid', 'updated_by_nome', 'updated_at'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'numero_edital', 'orgao', 'estado', 'municipio', 'modalidade',
+          'data_sessao', 'valor_estimado', 'resumo', 'status_analise',
+          'arquivo_origem', 'arquivo_tamanho_bytes', 'origem_carregamento',
+          'data_importacao', 'link_drive', 'caminho_drive', 'unidade_id',
+          'unidade_nome', 'preenchido_por_ia', 'observacoes',
+          'created_by_uid', 'created_by_nome', 'created_at',
+          'updated_by_uid', 'updated_by_nome', 'updated_at'
+        ])
+        && isValidLicitacao(incoming(), licitacaoId)
+        && canAccessLicitacoes()
+        && incoming().created_by_uid == request.auth.uid
+        && incoming().updated_by_uid == request.auth.uid
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isValidId(licitacaoId)
+        && isValidLicitacao(incoming(), licitacaoId)
+        && canAccessLicitacoes()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'numero_edital', 'orgao', 'estado', 'municipio', 'modalidade',
+          'data_sessao', 'valor_estimado', 'resumo', 'status_analise',
+          'arquivo_origem', 'arquivo_tamanho_bytes', 'origem_carregamento',
+          'data_importacao', 'link_drive', 'caminho_drive', 'unidade_id',
+          'unidade_nome', 'preenchido_por_ia', 'observacoes',
+          'updated_by_uid', 'updated_by_nome', 'updated_at'
+        ])
+        && incoming().id == existing().id
+        && incoming().created_by_uid == existing().created_by_uid
+        && incoming().created_by_nome == existing().created_by_nome
+        && incoming().created_at == existing().created_at
+        && incoming().updated_by_uid == request.auth.uid
+        && incoming().updated_at == request.time;
+      allow delete: if isValidId(licitacaoId)
+        && (isMasterAdmin() || (canAccessLicitacoes() && existing().created_by_uid == request.auth.uid));
     }
   }
 }

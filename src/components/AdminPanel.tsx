@@ -90,6 +90,7 @@ import {
   AdminDadosSegurancaTab,
   AdminGraficosAnalisesTab,
 } from './admin/AdminGraficosDadosTabs';
+import { AdminLicitacoesTab } from './admin/AdminLicitacoesTab';
 
 interface AdminPanelProps {
   db: DashboardUnitDatabase;
@@ -116,6 +117,7 @@ interface AdminPanelProps {
     actionSummary: string,
     metadata?: Record<string, string | number | boolean | null>
   ) => void;
+  onNotify?: (msg: string) => void;
 }
 
 const ADMIN_TABS: { id: AdminSectionId; label: string }[] = [
@@ -126,6 +128,7 @@ const ADMIN_TABS: { id: AdminSectionId; label: string }[] = [
   { id: 'ouvidoria', label: '4. Ouvidoria' },
   { id: 'alertas_encaminhamentos', label: '5. Alertas e Ações' },
   { id: 'contratos', label: '6. Contratos' },
+  { id: 'licitacoes', label: '7. Licitações' },
   { id: 'sazonalidades', label: 'Sazonalidades' },
   { id: 'graficos_analises', label: 'Gráficos e Análises' },
   { id: 'dados_seguranca', label: 'CSV / JSON e Nuvem' },
@@ -150,6 +153,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   portalUser,
   unitPermissions,
   onAuditAction,
+  onNotify,
 }) => {
   const isMaster = portalUser.role === 'master_admin';
   const canGoals = unitPermissions.can_create_edit_goals;
@@ -163,6 +167,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       ADMIN_TABS.filter((tab) => {
         if (tab.id === 'unidades') return isMaster || canGoals;
         if (tab.id === 'contratos') return canContracts;
+        if (tab.id === 'licitacoes') return isMaster || canContracts || canGoals;
         if (tab.id === 'dados_seguranca') {
           return isMaster || canDownload || canUpload || canDelete;
         }
@@ -4212,7 +4217,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 7: Sazonalidades */}
+      {/* TAB 7: Licitações (com Importação de Edital por IA) */}
+      {activeTab === 'licitacoes' && (
+        <AdminLicitacoesTab
+          portalUser={portalUser}
+          units={units}
+          activeUnitId={db.id}
+          canDelete={canDelete}
+          onNotify={(msg) => onNotify?.(msg)}
+        />
+      )}
+
+      {/* TAB 8: Sazonalidades */}
       {activeTab === 'sazonalidades' && (
         <AdminSazonalidadesTab
           db={db}

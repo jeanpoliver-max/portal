@@ -1052,6 +1052,40 @@
         "updated_at": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "unit_id", "categoria", "numero_documento", "data_documento", "assunto", "destinatario", "responsavel", "status", "publico", "created_by_uid", "created_by_nome", "created_at", "updated_at"]
+    },
+    "Licitacao": {
+      "title": "Licitacao",
+      "description": "Cadastro de licitação e edital na área administrativa, com suporte à extração estruturada via IA (Gemini) e rastreio de origem/Drive.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numero_edital": { "type": "string", "maxLength": 120 },
+        "orgao": { "type": "string", "maxLength": 240 },
+        "estado": { "type": "string", "maxLength": 2, "pattern": "^([A-Z]{2})?$" },
+        "municipio": { "type": "string", "maxLength": 160 },
+        "modalidade": { "type": "string", "enum": ["Pregão Eletrônico", "Concorrência", "Dispensa", "Chamamento Público / Credenciamento", "Outro"], "maxLength": 60 },
+        "data_sessao": { "type": "string", "maxLength": 16, "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})?$" },
+        "valor_estimado": { "type": "number" },
+        "resumo": { "type": "string", "maxLength": 6000 },
+        "status_analise": { "type": "string", "enum": ["Não Analisado", "Em Análise", "Apto / Participar", "Descartado", "Em Disputa", "Homologado", "Encerrado"], "maxLength": 40 },
+        "arquivo_origem": { "type": "string", "maxLength": 260 },
+        "arquivo_tamanho_bytes": { "type": "integer" },
+        "origem_carregamento": { "type": "string", "maxLength": 320 },
+        "data_importacao": { "type": "string", "maxLength": 40 },
+        "link_drive": { "type": "string", "maxLength": 1000, "pattern": "^(https?://.*)?$" },
+        "caminho_drive": { "type": "string", "maxLength": 500 },
+        "unidade_id": { "type": "string", "maxLength": 128 },
+        "unidade_nome": { "type": "string", "maxLength": 200 },
+        "preenchido_por_ia": { "type": "boolean" },
+        "observacoes": { "type": "string", "maxLength": 2000 },
+        "created_by_uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_by_nome": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_by_uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updated_by_nome": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "numero_edital", "orgao", "estado", "municipio", "modalidade", "data_sessao", "valor_estimado", "resumo", "status_analise", "arquivo_origem", "arquivo_tamanho_bytes", "origem_carregamento", "data_importacao", "link_drive", "caminho_drive", "unidade_id", "unidade_nome", "preenchido_por_ia", "observacoes", "created_by_uid", "created_by_nome", "created_at", "updated_by_uid", "updated_by_nome", "updated_at"]
     }
   },
   "firestore": {
@@ -1150,6 +1184,10 @@
     "/institutions/{institutionId}/units/{unitId}/activity_reports/{reportId}/attachments/{attId}/partes/{parteId}": {
       "schema": { "$ref": "#/entities/InstitutionFilePart" },
       "description": "Fragmentos Base64 isolados de comprovantes/anexos dos relatórios mensais (fallback de Storage)."
+    },
+    "/licitacoes/{licitacaoId}": {
+      "schema": { "$ref": "#/entities/Licitacao" },
+      "description": "Registros de editais e licitações acompanhados na área administrativa, com rastreio de importação por IA e link/caminho no Google Drive."
     }
   }
 }

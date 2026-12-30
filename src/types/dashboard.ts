@@ -236,6 +236,7 @@ export interface FilterState {
 export type AdminSectionId =
   | 'unidades'
   | 'contratos'
+  | 'licitacoes'
   | 'indicadores_meta'
   | 'producao_especialidades'
   | 'producao_medica'
@@ -739,3 +740,62 @@ export interface UnitDocumentRecord {
   created_at: string;
   updated_at: string;
 }
+
+// --- Módulo Licitações (com Importação de Edital por IA) ---
+
+export type LicitacaoModalidade =
+  | 'Pregão Eletrônico'
+  | 'Concorrência'
+  | 'Dispensa'
+  | 'Chamamento Público / Credenciamento'
+  | 'Outro';
+
+export type LicitacaoStatusAnalise =
+  | 'Não Analisado'
+  | 'Em Análise'
+  | 'Apto / Participar'
+  | 'Descartado'
+  | 'Em Disputa'
+  | 'Homologado'
+  | 'Encerrado';
+
+export interface LicitacaoAiExtractionResult {
+  numero_edital: string;
+  orgao: string;
+  estado: string;
+  municipio: string;
+  modalidade: LicitacaoModalidade;
+  data_sessao: string; // YYYY-MM-DDTHH:mm ou ""
+  valor_estimado: number | null;
+  resumo: string;
+}
+
+export interface LicitacaoRecord {
+  id: string;
+  numero_edital: string;
+  orgao: string;
+  estado: string; // UF 2 letras ou ""
+  municipio: string;
+  modalidade: LicitacaoModalidade;
+  data_sessao: string; // YYYY-MM-DDTHH:mm ou ""
+  valor_estimado: number | null;
+  resumo: string;
+  status_analise: LicitacaoStatusAnalise;
+  arquivo_origem: string;
+  arquivo_tamanho_bytes: number | null;
+  origem_carregamento: string;
+  data_importacao: string; // ISO ou ""
+  link_drive: string;
+  caminho_drive: string;
+  unidade_id: string;
+  unidade_nome: string;
+  preenchido_por_ia: boolean;
+  observacoes: string;
+  created_by_uid: string;
+  created_by_nome: string;
+  created_at: string;
+  updated_by_uid: string;
+  updated_by_nome: string;
+  updated_at: string;
+}
+
