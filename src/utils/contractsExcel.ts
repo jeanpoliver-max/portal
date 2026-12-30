@@ -1,6 +1,102 @@
-import * as XLSX from 'xlsx';
+import type ExcelJS from 'exceljs';
 import { ContratoSituacao, ContratoUnidade } from '../types/dashboard';
 import { formatDateBR } from './temporal';
+
+async function getExcelJS(): Promise<typeof ExcelJS> {
+  const mod = await import('exceljs');
+  return (mod.default ?? mod) as typeof ExcelJS;
+}
+
+function triggerXlsxDownload(buffer: ArrayBuffer | ArrayLike<number>, fileName: string): void {
+  const copy = new ArrayBuffer(buffer instanceof ArrayBuffer ? buffer.byteLength : buffer.length);
+  new Uint8Array(copy).set(buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : buffer);
+  const blob = new Blob([copy], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function unwrapExcelCellValue(val: unknown): unknown {
+  if (val === null || val === undefined) return '';
+  if (val instanceof Date || typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+    return val;
+  }
+  if (typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (Array.isArray(obj.richText)) {
+      return obj.richText
+        .map((part) => (part && typeof part === 'object' ? String((part as { text?: unknown }).text ?? '') : ''))
+        .join('');
+    }
+    if ('result' in obj && obj.result !== undefined) {
+      return unwrapExcelCellValue(obj.result);
+    }
+    if (typeof obj.text === 'string') return obj.text;
+    if (typeof obj.hyperlink === 'string') return obj.hyperlink;
+    if ('error' in obj) return '';
+  }
+  return String(val);
+}
+
+function parseCsvToMatrix(rawText: string, maxRows: number): string[][] {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const firstLine = text.split(/\r?\n/, 1)[0] || '';
+  const semiCount = (firstLine.match(/;/g) || []).length;
+  const commaCount = (firstLine.match(/,/g) || []).length;
+  const delimiter = semiCount > commaCount ? ';' : ',';
+
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(field.slice(0, MAX_CELL_CHARS));
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field.slice(0, MAX_CELL_CHARS));
+      field = '';
+      if (row.some((c) => c.trim() !== '')) {
+        rows.push(row);
+        if (rows.length >= maxRows) return rows;
+      }
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.slice(0, MAX_CELL_CHARS));
+    if (row.some((c) => c.trim() !== '')) {
+      rows.push(row);
+    }
+  }
+  return rows;
+}
 
 export const MASTER_EXCEL_COLUMNS = [
   'Lote',
@@ -98,12 +194,13 @@ function parseExcelDate(
   }
 
   if (typeof val === 'number' && val > 20000 && val < 90000) {
-    const parsed = XLSX.SSF.parse_date_code(val);
-    if (parsed && parsed.y && parsed.m && parsed.d) {
-      const iso = `${String(parsed.y).padStart(4, '0')}-${String(parsed.m).padStart(
-        2,
-        '0'
-      )}-${String(parsed.d).padStart(2, '0')}`;
+    // Excel serial date (25569 = 1970-01-01 UTC, compensating for Excel's 1900 leap-year offset)
+    const dt = new Date(Math.round((val - 25569) * 86400 * 1000));
+    if (!Number.isNaN(dt.getTime())) {
+      const y = String(dt.getUTCFullYear()).padStart(4, '0');
+      const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(dt.getUTCDate()).padStart(2, '0');
+      const iso = `${y}-${m}-${d}`;
       return { iso, indeterminateHint: false, raw: formatDateBR(iso) };
     }
   }
@@ -394,49 +491,60 @@ export async function parseContractsExcelFile(
   existingContracts: ContratoUnidade[]
 ): Promise<ContractsExcelParseResult> {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
-  if (!['xlsx', 'xls', 'csv'].includes(ext)) {
-    throw new Error('Formato inválido. Envie um arquivo .xlsx, .xls ou .csv.');
+  if (ext === 'xls') {
+    throw new Error(
+      'O formato legado .xls não é suportado por segurança. Salve a planilha como .xlsx ou .csv no Excel e envie novamente.'
+    );
+  }
+  if (!['xlsx', 'csv'].includes(ext)) {
+    throw new Error('Formato inválido. Envie um arquivo .xlsx ou .csv.');
   }
   if (file.size <= 0 || file.size > MAX_EXCEL_FILE_BYTES) {
     throw new Error('Arquivo excede o limite de segurança de 5 MB ou está vazio.');
   }
 
-  const readOpts: XLSX.ParsingOptions = {
-    cellDates: true,
-    cellFormula: false,
-    cellHTML: false,
-    cellStyles: false,
-    sheetRows: MAX_EXCEL_ROWS + 12,
-  };
+  let sheetName = 'Contratos';
+  let matrix: unknown[][] = [];
 
-  let workbook: XLSX.WorkBook;
   if (ext === 'csv') {
     const text = await file.text();
-    workbook = XLSX.read(text, { ...readOpts, type: 'string' });
+    sheetName = 'CSV';
+    matrix = parseCsvToMatrix(text, MAX_EXCEL_ROWS + 12);
   } else {
+    const Excel = await getExcelJS();
+    const workbook = new Excel.Workbook();
     const buffer = await file.arrayBuffer();
-    workbook = XLSX.read(buffer, { ...readOpts, type: 'array' });
-  }
+    await workbook.xlsx.load(buffer);
 
-  const safeSheetNames = (workbook.SheetNames || []).filter(
-    (n) => typeof n === 'string' && !DANGEROUS_OBJECT_KEYS.has(n)
-  );
-  const sheetName =
-    safeSheetNames.find((n) => normalizeKey(n).includes('contrat')) ||
-    safeSheetNames[0];
-  if (!sheetName || !Object.prototype.hasOwnProperty.call(workbook.Sheets, sheetName)) {
-    throw new Error('Nenhuma aba válida encontrada na planilha.');
-  }
+    const safeWorksheets = workbook.worksheets.filter(
+      (ws) => typeof ws.name === 'string' && !DANGEROUS_OBJECT_KEYS.has(ws.name)
+    );
+    const worksheet =
+      safeWorksheets.find((ws) => normalizeKey(ws.name).includes('contrat')) ||
+      safeWorksheets[0];
+    if (!worksheet) {
+      throw new Error('Nenhuma aba válida encontrada na planilha.');
+    }
+    sheetName = worksheet.name;
 
-  const sheet = workbook.Sheets[sheetName];
-  const matrix = XLSX.utils
-    .sheet_to_json<unknown[]>(sheet, {
-      header: 1,
-      defval: '',
-      blankrows: false,
-      raw: true,
-    })
-    .slice(0, MAX_EXCEL_ROWS + 12);
+    const maxRowsToRead = Math.min(worksheet.rowCount, MAX_EXCEL_ROWS + 12);
+    for (let r = 1; r <= maxRowsToRead; r++) {
+      const row = worksheet.getRow(r);
+      const colCount = Math.min(Math.max(row.cellCount, row.actualCellCount, 25), 60);
+      const vals: unknown[] = [];
+      let hasNonEmpty = false;
+      for (let c = 1; c <= colCount; c++) {
+        const unwrapped = unwrapExcelCellValue(row.getCell(c).value);
+        if (unwrapped !== '' && unwrapped !== null && unwrapped !== undefined) {
+          hasNonEmpty = true;
+        }
+        vals.push(unwrapped);
+      }
+      if (hasNonEmpty) {
+        matrix.push(vals);
+      }
+    }
+  }
 
   if (matrix.length === 0) {
     throw new Error('A planilha selecionada está vazia.');
@@ -617,16 +725,37 @@ export async function parseContractsExcelFile(
   };
 }
 
-export function downloadContractsExcelTemplate(): void {
-  const exampleRows: Record<string, string | number>[] = [
+export async function downloadContractsExcelTemplate(): Promise<void> {
+  const Excel = await getExcelJS();
+  const wb = new Excel.Workbook();
+  wb.creator = 'Hemera Gestão';
+  wb.created = new Date();
+
+  const wsContratos = wb.addWorksheet('Contratos');
+  const colWidths = [10, 10, 16, 36, 22, 26, 42, 22, 18, 18, 36, 18, 16, 18, 24, 22, 36, 24, 18, 30];
+  wsContratos.columns = MASTER_EXCEL_COLUMNS.map((header, idx) => ({
+    header,
+    key: header,
+    width: colWidths[idx] ?? 20,
+  }));
+
+  const headerRow = wsContratos.getRow(1);
+  headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  headerRow.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF00609E' },
+  };
+
+  wsContratos.addRows([
     {
       Lote: 'Lote 01',
       ID: 'CTR-001',
-      'Nº Contrato': 'UPA BS 001',
+      'Nº Contrato': 'CTR-2025-001',
       'Fornecedor / Parceiro': 'Exemplo Serviços Médicos Ltda.',
       'CNPJ / CPF Contraparte': '00.000.000/0001-00',
       Categoria: 'Serviços Médicos / Plantões',
-      'Objeto Resumido': 'Serviços médicos Clínico Geral 24h na unidade',
+      'Objeto Resumido': 'Serviços médicos assistenciais 24h na unidade',
       'Modalidade Cobrança': 'Valor Fixo Mensal',
       'Valor Fixo Mensal (R$)': 178425,
       'Valor Pontual / Inicial (R$)': 0,
@@ -634,10 +763,10 @@ export function downloadContractsExcelTemplate(): void {
       'Dia Venc. Fatura': '30º dia pós-mês',
       'Início / Assinatura': '08/03/2025',
       'Término / Vigência': '28/02/2026',
-      'Renovação Automática?': 'Sim (vinculado C.G. 01/2025)',
+      'Renovação Automática?': 'Sim (vinculado ao contrato de gestão)',
       Status: 'Ativo / Vigente',
       'Histórico de Aditivos / Alterações': '1º Aditivo (01/09/25): prorrogado até 28/02/2026',
-      'CNPJ Contratante (ISSC)': '08.325.231/0015-82 (Filial BS)',
+      'CNPJ Contratante (ISSC)': '00.000.000/0001-00',
       'Índice Reajuste': 'Anual pelo IPCA',
       'Condições de Rescisão / Multa': 'Aviso prévio 30 dias sem multa',
     },
@@ -659,64 +788,61 @@ export function downloadContractsExcelTemplate(): void {
       'Renovação Automática?': 'Sim (Prazo indeterminado)',
       Status: 'Ativo / Vigente',
       'Histórico de Aditivos / Alterações': 'Sem aditivos',
-      'CNPJ Contratante (ISSC)': '08.325.231/0015-82 (Filial BS)',
+      'CNPJ Contratante (ISSC)': '00.000.000/0001-00',
       'Índice Reajuste': 'Não especificado',
       'Condições de Rescisão / Multa': 'Rescisão antecipada sem ônus',
     },
-  ];
+  ]);
 
-  const wsContratos = XLSX.utils.json_to_sheet(exampleRows, {
-    header: [...MASTER_EXCEL_COLUMNS],
-  });
-  wsContratos['!cols'] = [
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 16 },
-    { wch: 36 },
-    { wch: 22 },
-    { wch: 26 },
-    { wch: 42 },
-    { wch: 22 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 36 },
-    { wch: 18 },
-    { wch: 16 },
-    { wch: 18 },
-    { wch: 24 },
-    { wch: 22 },
-    { wch: 36 },
-    { wch: 24 },
-    { wch: 18 },
-    { wch: 30 },
+  const wsInstr = wb.addWorksheet('Instrucoes');
+  wsInstr.columns = [
+    { header: 'Coluna', key: 'col', width: 26 },
+    { header: 'Obrigatória?', key: 'req', width: 14 },
+    { header: 'Formato / Como preencher', key: 'fmt', width: 76 },
   ];
+  wsInstr.getRow(1).font = { bold: true };
+  wsInstr.addRows([
+    { col: 'Lote', req: 'Não', fmt: 'Ex.: Lote 01, Lote 02, Lote 03, Lote 04 (unido à Categoria)' },
+    { col: 'ID', req: 'Não', fmt: 'Ex.: CTR-001. Se mantiver o mesmo ID ou Nº Contrato, a importação atualiza o registro sem duplicar' },
+    { col: 'Nº Contrato', req: 'Recomendado', fmt: 'Ex.: CTR-2025-001, Emergencial (S/N)' },
+    { col: 'Fornecedor / Parceiro', req: 'Sim', fmt: 'Nome fantasia ou razão social do fornecedor' },
+    { col: 'CNPJ / CPF Contraparte', req: 'Não', fmt: 'Ex.: 42.825.560/0001-25 ou "Não informado no doc"' },
+    { col: 'Valor Fixo Mensal (R$)', req: 'Não', fmt: 'Número (ex.: 178425) ou texto BR (R$ 178.425,00). Use 0 para cobrança por demanda' },
+    { col: 'Início / Assinatura', req: 'Recomendado', fmt: 'DD/MM/AAAA, AAAA-MM-DD ou data nativa do Excel' },
+    { col: 'Término / Vigência', req: 'Recomendado', fmt: 'DD/MM/AAAA ou "Indeterminado" / "Renovação Automática"' },
+    { col: 'Status', req: 'Não', fmt: 'Valores reconhecidos: Ativo / Vigente, Vencido, Distratado, Substituído' },
+    { col: 'Dica de Compatibilidade', req: 'Info', fmt: 'Você pode enviar sua planilha Master original (.xlsx ou .csv) mesmo com linhas de título mescladas no topo — o sistema detecta o cabeçalho automaticamente.' },
+  ]);
 
-  const instrucoes = [
-    ['Coluna', 'Obrigatória?', 'Formato / Como preencher'],
-    ['Lote', 'Não', 'Ex.: Lote 01, Lote 02, Lote 03, Lote 04 (unido à Categoria)'],
-    ['ID', 'Não', 'Ex.: CTR-001. Se mantiver o mesmo ID ou Nº Contrato, a importação atualiza o registro sem duplicar'],
-    ['Nº Contrato', 'Recomendado', 'Ex.: UPA BS 001, Emergencial (S/N)'],
-    ['Fornecedor / Parceiro', 'Sim', 'Nome fantasia ou razão social do fornecedor'],
-    ['CNPJ / CPF Contraparte', 'Não', 'Ex.: 42.825.560/0001-25 ou "Não informado no doc"'],
-    ['Valor Fixo Mensal (R$)', 'Não', 'Número (ex.: 178425) ou texto BR (R$ 178.425,00). Use 0 para cobrança por demanda'],
-    ['Início / Assinatura', 'Recomendado', 'DD/MM/AAAA, AAAA-MM-DD ou data nativa do Excel'],
-    ['Término / Vigência', 'Recomendado', 'DD/MM/AAAA ou "Indeterminado" / "Renovação Automática"'],
-    ['Status', 'Não', 'Valores reconhecidos: Ativo / Vigente, Vencido, Distratado, Substituído'],
-    ['Dica de Compatibilidade', 'Info', 'Você pode enviar sua planilha Master original mesmo com linhas de título mescladas no topo — o sistema detecta o cabeçalho automaticamente.'],
-  ];
-  const wsInstr = XLSX.utils.aoa_to_sheet(instrucoes);
-  wsInstr['!cols'] = [{ wch: 26 }, { wch: 14 }, { wch: 76 }];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, wsContratos, 'Contratos');
-  XLSX.utils.book_append_sheet(wb, wsInstr, 'Instrucoes');
-  XLSX.writeFile(wb, 'Modelo_Importacao_Contratos_Hemera.xlsx');
+  const buffer = await wb.xlsx.writeBuffer();
+  triggerXlsxDownload(buffer as ArrayBuffer, 'Modelo_Importacao_Contratos_Hemera.xlsx');
 }
 
-export function exportContractsToExcel(
+export async function exportContractsToExcel(
   contratos: ContratoUnidade[],
   unidadeNome: string
-): void {
+): Promise<void> {
+  const Excel = await getExcelJS();
+  const wb = new Excel.Workbook();
+  wb.creator = 'Hemera Gestão';
+  wb.created = new Date();
+
+  const ws = wb.addWorksheet('Contratos');
+  const colWidths = [10, 14, 16, 36, 22, 26, 42, 22, 18, 18, 28, 16, 16, 18, 22, 22, 46, 24, 18, 28];
+  ws.columns = MASTER_EXCEL_COLUMNS.map((header, idx) => ({
+    header,
+    key: header,
+    width: colWidths[idx] ?? 20,
+  }));
+
+  const headerRow = ws.getRow(1);
+  headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  headerRow.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF00609E' },
+  };
+
   const rows = contratos.map((c) => {
     const catParts = (c.categoria || '').split(' · ');
     const lote = catParts.length > 1 ? catParts[0] : '';
@@ -754,38 +880,12 @@ export function exportContractsToExcel(
     };
   });
 
-  // If empty, export at least headers
-  const ws =
-    rows.length > 0
-      ? XLSX.utils.json_to_sheet(rows, { header: [...MASTER_EXCEL_COLUMNS] })
-      : XLSX.utils.aoa_to_sheet([[...MASTER_EXCEL_COLUMNS]]);
+  if (rows.length > 0) {
+    ws.addRows(rows);
+  }
 
-  ws['!cols'] = [
-    { wch: 10 },
-    { wch: 14 },
-    { wch: 16 },
-    { wch: 36 },
-    { wch: 22 },
-    { wch: 26 },
-    { wch: 42 },
-    { wch: 22 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 28 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 18 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 46 },
-    { wch: 24 },
-    { wch: 18 },
-    { wch: 28 },
-  ];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Contratos');
   const slug = slugSafeId(unidadeNome || 'unidade');
   const dateSuffix = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `contratos-${slug}-${dateSuffix}.xlsx`);
+  const buffer = await wb.xlsx.writeBuffer();
+  triggerXlsxDownload(buffer as ArrayBuffer, `contratos-${slug}-${dateSuffix}.xlsx`);
 }

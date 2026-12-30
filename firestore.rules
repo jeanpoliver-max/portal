@@ -883,10 +883,21 @@ service cloud.firestore {
         && (val == '' || val.matches('^https://(drive|docs)\\.google\\.com/.*$'));
     }
 
+    function isOptDriveUrl(data, key) {
+      return !(key in data) || data[key] == null || isValidDriveUrl(data[key]);
+    }
+
+    function isOptNullStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptFileBytes(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is int && data[key] >= 0 && data[key] <= 104857600);
+    }
+
     function isValidUnitDocument(data, docId, unitId) {
       return isValidId(data.id) && data.id == docId
         && data.unit_id == unitId
-        && data.categoria is string && data.categoria.size() <= 30
         && data.categoria in ['oficio', 'proposta', 'orcamento', 'protocolo_avulso', 'parecer_nota', 'outro']
         && data.numero_documento is string && data.numero_documento.size() >= 1 && data.numero_documento.size() <= 60
         && isValidDateStr(data.data_documento)
@@ -894,26 +905,25 @@ service cloud.firestore {
         && data.destinatario is string && data.destinatario.size() <= 200
         && data.responsavel is string && data.responsavel.size() <= 160
         && (!('valor_referencia' in data) || data.valor_referencia == null || isNonNegNumber(data.valor_referencia))
-        && data.status is string && data.status.size() <= 25
         && data.status in ['rascunho', 'emitido', 'protocolado', 'respondido', 'arquivado']
-        && (!('observacoes' in data) || (data.observacoes is string && data.observacoes.size() <= 2000))
-        && (!('drive_folder_id' in data) || data.drive_folder_id == null || (data.drive_folder_id is string && data.drive_folder_id.size() <= 200))
-        && (!('drive_folder_url' in data) || data.drive_folder_url == null || isValidDriveUrl(data.drive_folder_url))
-        && (!('arquivo_drive_id' in data) || data.arquivo_drive_id == null || (data.arquivo_drive_id is string && data.arquivo_drive_id.size() <= 200))
-        && (!('arquivo_nome' in data) || data.arquivo_nome == null || (data.arquivo_nome is string && data.arquivo_nome.size() <= 260))
-        && (!('arquivo_mime' in data) || data.arquivo_mime == null || (data.arquivo_mime is string && data.arquivo_mime.size() <= 120))
-        && (!('arquivo_tamanho' in data) || data.arquivo_tamanho == null || (data.arquivo_tamanho is int && data.arquivo_tamanho >= 0 && data.arquivo_tamanho <= 104857600))
-        && (!('arquivo_web_view_link' in data) || data.arquivo_web_view_link == null || isValidDriveUrl(data.arquivo_web_view_link))
+        && isOptNullStr(data, 'observacoes', 2000)
+        && isOptNullStr(data, 'drive_folder_id', 200)
+        && isOptDriveUrl(data, 'drive_folder_url')
+        && isOptNullStr(data, 'arquivo_drive_id', 200)
+        && isOptNullStr(data, 'arquivo_nome', 260)
+        && isOptNullStr(data, 'arquivo_mime', 120)
+        && isOptFileBytes(data, 'arquivo_tamanho')
+        && isOptDriveUrl(data, 'arquivo_web_view_link')
         && (!('arquivo_compartilhado_link' in data) || data.arquivo_compartilhado_link is bool)
-        && (!('protocolo_numero' in data) || data.protocolo_numero == null || (data.protocolo_numero is string && data.protocolo_numero.size() <= 80))
+        && isOptNullStr(data, 'protocolo_numero', 80)
         && (!('protocolo_data' in data) || data.protocolo_data == null || data.protocolo_data == '' || isValidDateStr(data.protocolo_data))
-        && (!('protocolo_orgao_local' in data) || data.protocolo_orgao_local == null || (data.protocolo_orgao_local is string && data.protocolo_orgao_local.size() <= 200))
-        && (!('protocolo_recebido_por' in data) || data.protocolo_recebido_por == null || (data.protocolo_recebido_por is string && data.protocolo_recebido_por.size() <= 160))
-        && (!('protocolo_drive_id' in data) || data.protocolo_drive_id == null || (data.protocolo_drive_id is string && data.protocolo_drive_id.size() <= 200))
-        && (!('protocolo_arquivo_nome' in data) || data.protocolo_arquivo_nome == null || (data.protocolo_arquivo_nome is string && data.protocolo_arquivo_nome.size() <= 260))
-        && (!('protocolo_arquivo_mime' in data) || data.protocolo_arquivo_mime == null || (data.protocolo_arquivo_mime is string && data.protocolo_arquivo_mime.size() <= 120))
-        && (!('protocolo_arquivo_tamanho' in data) || data.protocolo_arquivo_tamanho == null || (data.protocolo_arquivo_tamanho is int && data.protocolo_arquivo_tamanho >= 0 && data.protocolo_arquivo_tamanho <= 104857600))
-        && (!('protocolo_web_view_link' in data) || data.protocolo_web_view_link == null || isValidDriveUrl(data.protocolo_web_view_link))
+        && isOptNullStr(data, 'protocolo_orgao_local', 200)
+        && isOptNullStr(data, 'protocolo_recebido_por', 160)
+        && isOptNullStr(data, 'protocolo_drive_id', 200)
+        && isOptNullStr(data, 'protocolo_arquivo_nome', 260)
+        && isOptNullStr(data, 'protocolo_arquivo_mime', 120)
+        && isOptFileBytes(data, 'protocolo_arquivo_tamanho')
+        && isOptDriveUrl(data, 'protocolo_web_view_link')
         && data.publico is bool
         && isValidId(data.created_by_uid)
         && data.created_by_nome is string && data.created_by_nome.size() >= 1 && data.created_by_nome.size() <= 160

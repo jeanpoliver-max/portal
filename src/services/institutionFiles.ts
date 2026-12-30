@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  limit,
   orderBy,
   query,
   serverTimestamp,
@@ -201,7 +202,7 @@ export async function uploadInstitutionAttachment(
     const batch = writeBatch(db);
     if (!params.skipCleanup) {
       try {
-        const oldParts = await getDocs(query(partsCol, where('ordem', '>=', 1)));
+        const oldParts = await getDocs(query(partsCol, where('ordem', '>=', 1), limit(30)));
         oldParts.docs.forEach((d) => batch.delete(d.ref));
       } catch (cleanupErr) {
         console.warn('Não foi possível limpar partes anteriores do anexo; prosseguindo com gravação.', cleanupErr);
@@ -259,7 +260,7 @@ export async function fetchInstitutionAttachmentBlob(params: {
     params.docId,
     partColName
   );
-  const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc')));
+  const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc'), limit(30)));
   if (snap.empty) {
     throw new Error('Nenhum conteúdo de arquivo encontrado para este registro.');
   }
@@ -326,7 +327,7 @@ export async function deleteInstitutionAttachment(params: {
       params.docId,
       partColName
     );
-    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1)));
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), limit(30)));
     for (const d of snap.docs) {
       await deleteDoc(d.ref);
     }

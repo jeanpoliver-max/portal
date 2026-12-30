@@ -51,7 +51,9 @@ import {
 import {
   deleteUnitFromCloud,
   describeFirestoreSyncError,
-  loadAllUnitsFromCloud,
+  loadUnitContractsOnlyFromCloud,
+  loadUnitHeadersFromCloud,
+  loadUnitSubcollectionsFromCloud,
   publishAllUnitsToCloud,
   syncUnitDiffToCloud,
 } from './services/firestoreSync';
@@ -164,6 +166,8 @@ export default function App() {
 
   const [cloudInitialized, setCloudInitialized] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [hydratedUnitIds, setHydratedUnitIds] = useState<string[]>([]);
+  const [hydratingUnitId, setHydratingUnitId] = useState<string | null>(null);
 
   const [authChecking, setAuthChecking] = useState(true);
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -188,6 +192,13 @@ export default function App() {
   const pdfBuilderRef = useRef<(() => PdfReportPayload) | null>(null);
   const storeRef = useRef(store);
   storeRef.current = store;
+  const cloudInitializedRef = useRef(cloudInitialized);
+  cloudInitializedRef.current = cloudInitialized;
+  const hydratedUnitIdsRef = useRef<Set<string>>(new Set());
+  const contractsLoadedUnitIdsRef = useRef<Set<string>>(new Set());
+  const hydratingPromisesRef = useRef<Map<string, Promise<DashboardUnitDatabase | null>>>(
+    new Map()
+  );
   const lastLoggedPageRef = useRef<string>('');
   const portalUserRef = useRef<PortalUser | null>(null);
   portalUserRef.current = portalUser;
@@ -234,27 +245,100 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  const ensureUnitHydrated = useCallback(
+    async (
+      unitId: string,
+      options?: { force?: boolean; unitOverride?: DashboardUnitDatabase }
+    ): Promise<DashboardUnitDatabase | null> => {
+      const target =
+        options?.unitOverride || storeRef.current.units.find((u) => u.id === unitId);
+      if (!target) return null;
+      if (!cloudInitializedRef.current && !options?.force) {
+        if (!hydratedUnitIdsRef.current.has(unitId)) {
+          hydratedUnitIdsRef.current.add(unitId);
+          contractsLoadedUnitIdsRef.current.add(unitId);
+          setHydratedUnitIds(Array.from(hydratedUnitIdsRef.current));
+        }
+        return target;
+      }
+      if (!options?.force && hydratedUnitIdsRef.current.has(unitId)) {
+        return target;
+      }
+
+      const inFlight = hydratingPromisesRef.current.get(unitId);
+      if (inFlight && !options?.force) {
+        return inFlight;
+      }
+
+      const promise = (async () => {
+        setHydratingUnitId(unitId);
+        try {
+          const hydrated = await loadUnitSubcollectionsFromCloud(target);
+          setStore((curr) => {
+            const nextUnits = curr.units.map((u) =>
+              u.id === unitId
+                ? {
+                    ...u,
+                    sazonalidades: hydrated.sazonalidades,
+                    indicadores_meta: hydrated.indicadores_meta,
+                    producao_especialidades: hydrated.producao_especialidades,
+                    producao_medica: hydrated.producao_medica,
+                    ouvidoria: hydrated.ouvidoria,
+                    alertas_encaminhamentos: hydrated.alertas_encaminhamentos,
+                    contratos: hydrated.contratos,
+                  }
+                : u
+            );
+            return { ...curr, units: nextUnits };
+          });
+          hydratedUnitIdsRef.current.add(unitId);
+          contractsLoadedUnitIdsRef.current.add(unitId);
+          setHydratedUnitIds(Array.from(hydratedUnitIdsRef.current));
+          return hydrated;
+        } catch (err) {
+          console.error(`Erro ao carregar subcoleções da unidade ${unitId}:`, err);
+          showToast('Não foi possível carregar os registros desta unidade agora.');
+          return null;
+        } finally {
+          hydratingPromisesRef.current.delete(unitId);
+          setHydratingUnitId((curr) => (curr === unitId ? null : curr));
+        }
+      })();
+
+      hydratingPromisesRef.current.set(unitId, promise);
+      return promise;
+    },
+    [showToast]
+  );
+
   const refreshUnitsForUser = useCallback(
     async (userObj: PortalUser, notify = false) => {
       if (!isPortalUserActiveAndValid(userObj)) {
         setStore({ version: 2, units: [] });
+        hydratedUnitIdsRef.current = new Set();
+        contractsLoadedUnitIdsRef.current = new Set();
+        setHydratedUnitIds([]);
         return;
       }
       setIsSyncingCloud(true);
       try {
-        const res = await loadAllUnitsFromCloud(userObj);
+        const res = await loadUnitHeadersFromCloud(userObj);
         setCloudInitialized(res.initialized);
+        cloudInitializedRef.current = res.initialized;
 
         let loadedUnits: DashboardUnitDatabase[] = [];
         if (res.initialized && res.units.length > 0) {
           loadedUnits = res.units.filter(
             (u) => getEffectiveUnitPermissions(userObj, u.id).can_view
           );
-          if (userObj.role === 'master_admin') {
-            saveMultiUnitStore({ version: 2, units: res.units });
-          }
+          hydratedUnitIdsRef.current = new Set();
+          contractsLoadedUnitIdsRef.current = new Set();
+          setHydratedUnitIds([]);
         } else if (!res.initialized && userObj.role === 'master_admin') {
           loadedUnits = loadMultiUnitStore().units;
+          hydratedUnitIdsRef.current = new Set(loadedUnits.map((u) => u.id));
+          contractsLoadedUnitIdsRef.current = new Set(loadedUnits.map((u) => u.id));
+          setHydratedUnitIds(loadedUnits.map((u) => u.id));
         }
 
         const nextStore: MultiUnitStore = {
@@ -262,21 +346,35 @@ export default function App() {
           units: loadedUnits,
         };
         setStore(nextStore);
+        storeRef.current = nextStore;
 
         const urlUnit = readUnitFromUrl();
+        let immediateHydrateUnit: DashboardUnitDatabase | undefined;
         if (urlUnit && loadedUnits.some((u) => u.id === urlUnit)) {
           setSelectedUnitId(urlUnit);
           setAdminUnitId(urlUnit);
+          immediateHydrateUnit = loadedUnits.find((u) => u.id === urlUnit);
         } else if (loadedUnits.length > 0) {
           setAdminUnitId((prev) =>
             loadedUnits.some((u) => u.id === prev) ? prev : loadedUnits[0].id
           );
-          setSelectedUnitId((prev) =>
-            prev && loadedUnits.some((u) => u.id === prev) ? prev : null
-          );
+          setSelectedUnitId((prev) => {
+            const validPrev = prev && loadedUnits.some((u) => u.id === prev) ? prev : null;
+            if (validPrev) {
+              immediateHydrateUnit = loadedUnits.find((u) => u.id === validPrev);
+            }
+            return validPrev;
+          });
         } else {
           setSelectedUnitId(null);
           updateUrlUnitParam(null);
+        }
+
+        if (res.initialized && immediateHydrateUnit) {
+          await ensureUnitHydrated(immediateHydrateUnit.id, {
+            force: true,
+            unitOverride: immediateHydrateUnit,
+          });
         }
 
         if (notify) {
@@ -299,8 +397,67 @@ export default function App() {
         setIsSyncingCloud(false);
       }
     },
-    [showToast]
+    [ensureUnitHydrated, showToast]
   );
+
+  // Hidratação sob demanda ao abrir uma unidade no painel público ou na operação
+  useEffect(() => {
+    if (!cloudInitialized || !portalUser) return;
+    if (selectedUnitId && store.units.some((u) => u.id === selectedUnitId)) {
+      if (!hydratedUnitIdsRef.current.has(selectedUnitId)) {
+        void ensureUnitHydrated(selectedUnitId);
+      }
+    }
+  }, [cloudInitialized, ensureUnitHydrated, portalUser, selectedUnitId, store.units]);
+
+  useEffect(() => {
+    if (!cloudInitialized || !portalUser || activeView !== 'admin') return;
+    if (adminUnitId && store.units.some((u) => u.id === adminUnitId)) {
+      if (!hydratedUnitIdsRef.current.has(adminUnitId)) {
+        void ensureUnitHydrated(adminUnitId);
+      }
+    }
+  }, [activeView, adminUnitId, cloudInitialized, ensureUnitHydrated, portalUser, store.units]);
+
+  // Hidratação leve apenas de contratos quando o usuário acessa o Radar de Prazos
+  useEffect(() => {
+    if (!cloudInitialized || !portalUser || activeView !== 'radar') return;
+    const pendingUnits = store.units.filter(
+      (u) => !contractsLoadedUnitIdsRef.current.has(u.id)
+    );
+    if (pendingUnits.length === 0) return;
+
+    let cancelled = false;
+    void (async () => {
+      const results = await Promise.allSettled(
+        pendingUnits.map(async (u) => ({
+          unitId: u.id,
+          contratos: await loadUnitContractsOnlyFromCloud(u.id),
+        }))
+      );
+      if (cancelled) return;
+      const loadedMap = new Map<string, DashboardUnitDatabase['contratos']>();
+      results.forEach((res) => {
+        if (res.status === 'fulfilled') {
+          loadedMap.set(res.value.unitId, res.value.contratos);
+          contractsLoadedUnitIdsRef.current.add(res.value.unitId);
+        }
+      });
+      if (loadedMap.size > 0) {
+        setStore((curr) => ({
+          ...curr,
+          units: curr.units.map((u) => {
+            const loaded = loadedMap.get(u.id);
+            return loaded ? { ...u, contratos: loaded } : u;
+          }),
+        }));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView, cloudInitialized, portalUser, store.units]);
 
   const authenticateUserSession = useCallback(
     async (firebaseUser: User, recordAudit = true) => {
@@ -345,6 +502,10 @@ export default function App() {
         setPortalUser(null);
         setPendingEmailVerifyUser(null);
         setStore({ version: 2, units: [] });
+        hydratedUnitIdsRef.current = new Set();
+        contractsLoadedUnitIdsRef.current = new Set();
+        hydratingPromisesRef.current.clear();
+        setHydratedUnitIds([]);
         setSelectedUnitId(null);
         setActiveView('portal');
         lastLoggedPageRef.current = '';
@@ -375,6 +536,10 @@ export default function App() {
       void signOutAdmin();
       setPortalUser(null);
       setStore({ version: 2, units: [] });
+      hydratedUnitIdsRef.current = new Set();
+      contractsLoadedUnitIdsRef.current = new Set();
+      hydratingPromisesRef.current.clear();
+      setHydratedUnitIds([]);
       setSelectedUnitId(null);
       setActiveView('portal');
       setBlockedMessage(
@@ -695,6 +860,11 @@ export default function App() {
     (nextRaw: DashboardDatabase, msg?: string) => {
       if (!enforceActiveSessionOrLogout() || !portalUser || !activeAdminUnit) return;
       const targetId = activeAdminUnit.id;
+      if (cloudInitialized && !hydratedUnitIdsRef.current.has(targetId)) {
+        showToast('Aguarde o carregamento completo da unidade antes de salvar alterações.');
+        void ensureUnitHydrated(targetId);
+        return;
+      }
       const prevUnit = storeRef.current.units.find((u) => u.id === targetId);
       const nextUnit = normalizeUnitDatabase({ ...nextRaw, id: targetId }, targetId);
       const nextUnits = storeRef.current.units.map((u) =>
@@ -703,7 +873,7 @@ export default function App() {
       const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
 
       setStore(nextStore);
-      if (portalUser.role === 'master_admin') {
+      if (!cloudInitialized && portalUser.role === 'master_admin') {
         saveMultiUnitStore(nextStore);
       }
 
@@ -743,6 +913,7 @@ export default function App() {
       authUser,
       cloudInitialized,
       enforceActiveSessionOrLogout,
+      ensureUnitHydrated,
       portalUser,
       showToast,
     ]
@@ -761,20 +932,34 @@ export default function App() {
       }
 
       const prevUnit = storeRef.current.units.find((u) => u.id === unitObj.id);
+      const isExistingUnhydrated = exists && !hydratedUnitIdsRef.current.has(unitObj.id);
       const nextUnits = exists
         ? storeRef.current.units.map((u) => (u.id === unitObj.id ? unitObj : u))
         : [...storeRef.current.units, unitObj];
 
       setIsSyncingCloud(true);
       try {
-        await syncUnitDiffToCloud(prevUnit, unitObj, authUser.uid, true, portalUser);
+        await syncUnitDiffToCloud(
+          prevUnit,
+          unitObj,
+          authUser.uid,
+          true,
+          portalUser,
+          isExistingUnhydrated ? { skipSubcollectionDiff: true } : undefined
+        );
 
         const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
         setStore(nextStore);
-        if (portalUser.role === 'master_admin') {
+        if (!exists) {
+          hydratedUnitIdsRef.current.add(unitObj.id);
+          contractsLoadedUnitIdsRef.current.add(unitObj.id);
+          setHydratedUnitIds(Array.from(hydratedUnitIdsRef.current));
+        }
+        if (!cloudInitialized && portalUser.role === 'master_admin') {
           saveMultiUnitStore(nextStore);
         }
         setCloudInitialized(true);
+        cloudInitializedRef.current = true;
         setAdminUnitId(unitObj.id);
         showToast(
           exists
@@ -827,13 +1012,15 @@ export default function App() {
       );
       const nextStore: MultiUnitStore = { ...storeRef.current, units: nextUnits };
       setStore(nextStore);
-      if (portalUser.role === 'master_admin') {
+      if (!cloudInitialized && portalUser.role === 'master_admin') {
         saveMultiUnitStore(nextStore);
       }
 
       setIsSyncingCloud(true);
       try {
-        await syncUnitDiffToCloud(prevUnit, nextUnit, authUser.uid, cloudInitialized, portalUser);
+        await syncUnitDiffToCloud(prevUnit, nextUnit, authUser.uid, cloudInitialized, portalUser, {
+          skipSubcollectionDiff: true,
+        });
         setCloudInitialized(true);
         void recordAuditEvent({
           actor: portalUser,
@@ -1648,93 +1835,112 @@ export default function App() {
                 }}
               />
             ) : activeView === 'admin' && activeAdminUnit && canUserOpenAdminArea(portalUser, activeAdminUnit.id) ? (
-              <AdminPanel
-                key={`${activeAdminUnit.id}-${adminInitialTab}`}
-                db={activeAdminUnit}
-                units={adminPermittedUnits.length > 0 ? adminPermittedUnits : [activeAdminUnit]}
-                initialTab={adminInitialTab}
-                initialEditUnitId={pendingAdminEditUnitId}
-                onClearInitialEditUnitId={handleClearPendingAdminEditUnitId}
-                onSelectAdminUnit={(unitId) => setAdminUnitId(unitId)}
-                onCreateUnit={handleCreateOrSaveOtherUnit}
-                onDeleteUnit={handleDeleteUnit}
-                onUpdateDb={handleUpdateAdminUnitDb}
-                userEmail={portalUser.email}
-                cloudInitialized={cloudInitialized}
-                isSyncingCloud={isSyncingCloud}
-                onPublishCurrentToCloud={handlePublishAllToCloud}
-                onReloadFromCloud={() => refreshUnitsForUser(portalUser, true)}
-                portalUser={portalUser}
-                unitPermissions={activeAdminPermissions}
-                onAuditAction={handleAuditAction}
-                onLockAdmin={() => {
-                  setActiveView('portal');
-                }}
-              />
+              cloudInitialized &&
+              adminInitialTab !== 'unidades' &&
+              (!hydratedUnitIds.includes(activeAdminUnit.id) || hydratingUnitId === activeAdminUnit.id) ? (
+                <div className="flex min-h-[300px] items-center justify-center rounded-xl border border-slate-200 bg-white/90 text-sm font-medium text-slate-600">
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin text-[#00609e]" />
+                  Carregando indicadores e registros da unidade {activeAdminUnit.unidade.nome}...
+                </div>
+              ) : (
+                <AdminPanel
+                  key={`${activeAdminUnit.id}-${adminInitialTab}`}
+                  db={activeAdminUnit}
+                  units={adminPermittedUnits.length > 0 ? adminPermittedUnits : [activeAdminUnit]}
+                  initialTab={adminInitialTab}
+                  initialEditUnitId={pendingAdminEditUnitId}
+                  onClearInitialEditUnitId={handleClearPendingAdminEditUnitId}
+                  onSelectAdminUnit={(unitId) => setAdminUnitId(unitId)}
+                  onCreateUnit={handleCreateOrSaveOtherUnit}
+                  onDeleteUnit={handleDeleteUnit}
+                  onUpdateDb={handleUpdateAdminUnitDb}
+                  userEmail={portalUser.email}
+                  cloudInitialized={cloudInitialized}
+                  isSyncingCloud={isSyncingCloud}
+                  onPublishCurrentToCloud={handlePublishAllToCloud}
+                  onReloadFromCloud={() => refreshUnitsForUser(portalUser, true)}
+                  portalUser={portalUser}
+                  unitPermissions={activeAdminPermissions}
+                  onAuditAction={handleAuditAction}
+                  onLockAdmin={() => {
+                    setActiveView('portal');
+                  }}
+                />
+              )
             ) : selectedUnitId && activePublicUnit ? (
-              <PublicDashboard
-                db={activePublicUnit}
-                activeTopic={effectiveActiveTopic}
-                filters={filters}
-                portalUser={portalUser}
-                unitPermissions={activePublicPermissions}
-                linkedPartners={linkedPartnersForActiveUnit}
-                onOpenPartner={canOpenInstitutions ? handleOpenInstitutionDirect : undefined}
-                onToast={showToast}
-                canDownload={activePublicPermissions.can_download}
-                onAuditDownload={(entity, targetId, summary) =>
-                  handleAuditAction('FILE_DOWNLOAD', entity, targetId, summary)
-                }
-                onSaveChartPreference={
-                  activePublicPermissions.can_create_edit_goals && authUser
-                    ? (topic, chartType) => {
-                        if (!enforceActiveSessionOrLogout()) return;
-                        const prevUnit = activePublicUnit;
-                        const nextUnit = normalizeUnitDatabase(
-                          {
-                            ...prevUnit,
-                            chart_preferences: {
-                              ...prevUnit.chart_preferences,
-                              [topic]: chartType,
+              cloudInitialized &&
+              (!hydratedUnitIds.includes(activePublicUnit.id) || hydratingUnitId === activePublicUnit.id) ? (
+                <div className="flex min-h-[300px] items-center justify-center rounded-xl border border-slate-200 bg-white/90 text-sm font-medium text-slate-600">
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin text-[#00609e]" />
+                  Carregando painel da unidade {activePublicUnit.unidade.nome}...
+                </div>
+              ) : (
+                <PublicDashboard
+                  db={activePublicUnit}
+                  activeTopic={effectiveActiveTopic}
+                  filters={filters}
+                  portalUser={portalUser}
+                  unitPermissions={activePublicPermissions}
+                  linkedPartners={linkedPartnersForActiveUnit}
+                  onOpenPartner={canOpenInstitutions ? handleOpenInstitutionDirect : undefined}
+                  onToast={showToast}
+                  canDownload={activePublicPermissions.can_download}
+                  onAuditDownload={(entity, targetId, summary) =>
+                    handleAuditAction('FILE_DOWNLOAD', entity, targetId, summary)
+                  }
+                  onSaveChartPreference={
+                    activePublicPermissions.can_create_edit_goals && authUser
+                      ? (topic, chartType) => {
+                          if (!enforceActiveSessionOrLogout()) return;
+                          const prevUnit = activePublicUnit;
+                          const nextUnit = normalizeUnitDatabase(
+                            {
+                              ...prevUnit,
+                              chart_preferences: {
+                                ...prevUnit.chart_preferences,
+                                [topic]: chartType,
+                              },
                             },
-                          },
-                          prevUnit.id
-                        );
-                        const nextUnits = storeRef.current.units.map((u) =>
-                          u.id === prevUnit.id ? nextUnit : u
-                        );
-                        const nextStore: MultiUnitStore = {
-                          ...storeRef.current,
-                          units: nextUnits,
-                        };
-                        setStore(nextStore);
-                        if (portalUser.role === 'master_admin') {
-                          saveMultiUnitStore(nextStore);
+                            prevUnit.id
+                          );
+                          const nextUnits = storeRef.current.units.map((u) =>
+                            u.id === prevUnit.id ? nextUnit : u
+                          );
+                          const nextStore: MultiUnitStore = {
+                            ...storeRef.current,
+                            units: nextUnits,
+                          };
+                          setStore(nextStore);
+                          if (!cloudInitialized && portalUser.role === 'master_admin') {
+                            saveMultiUnitStore(nextStore);
+                          }
+                          void syncUnitDiffToCloud(
+                            prevUnit,
+                            nextUnit,
+                            authUser.uid,
+                            cloudInitialized,
+                            portalUser,
+                            { skipSubcollectionDiff: true }
+                          )
+                            .then(() => {
+                              setCloudInitialized(true);
+                              showToast('Visualização padrão do gráfico salva na nuvem.');
+                            })
+                            .catch(() => {
+                              showToast('Não foi possível salvar a preferência gráfica na nuvem.');
+                            });
                         }
-                        void syncUnitDiffToCloud(
-                          prevUnit,
-                          nextUnit,
-                          authUser.uid,
-                          cloudInitialized,
-                          portalUser
-                        )
-                          .then(() => {
-                            setCloudInitialized(true);
-                            showToast('Visualização padrão do gráfico salva na nuvem.');
-                          })
-                          .catch(() => {
-                            showToast('Não foi possível salvar a preferência gráfica na nuvem.');
-                          });
-                      }
-                    : undefined
-                }
-                onRegisterPdfBuilder={handleRegisterPdfBuilder}
-              />
+                      : undefined
+                  }
+                  onRegisterPdfBuilder={handleRegisterPdfBuilder}
+                />
+              )
             ) : (
               <UnitSelectorView
                 units={store.units}
                 cloudInitialized={cloudInitialized}
                 isSyncingCloud={isSyncingCloud}
+                hydratedUnitIds={hydratedUnitIds}
                 canCreateUnit={portalUser.role === 'master_admin'}
                 canEditUnit={(unitId) => canUserOpenAdminArea(portalUser, unitId)}
                 onEditUnit={handleEditUnitDirect}

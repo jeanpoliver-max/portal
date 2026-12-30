@@ -382,7 +382,7 @@ async function uploadExpenseFile(params: {
     const batch = writeBatch(db);
     if (!params.skipCleanup) {
       try {
-        const oldParts = await getDocs(query(partsCol, where('ordem', '>=', 1)));
+        const oldParts = await getDocs(query(partsCol, where('ordem', '>=', 1), limit(30)));
         oldParts.docs.forEach((d) => batch.delete(d.ref));
       } catch (cleanupErr) {
         console.warn('Não foi possível limpar partes anteriores do comprovante; prosseguindo com gravação.', cleanupErr);
@@ -548,7 +548,7 @@ export async function downloadExpenseAttachment(params: {
       expense.id,
       'arquivo_partes'
     );
-    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc')));
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc'), limit(30)));
     if (snap.empty) throw new Error('Comprovante não encontrado na base.');
     const base64 = snap.docs.map((d) => String(d.data().conteudo || '')).join('');
     triggerBrowserDownload(base64ToBlob(base64, mimeType), fileName);
@@ -589,7 +589,7 @@ export async function deleteFinancialExpense(params: {
       expense.id,
       'arquivo_partes'
     );
-    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1)));
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), limit(30)));
     for (const d of snap.docs) {
       await deleteDoc(d.ref);
     }
@@ -757,7 +757,7 @@ async function fetchAttachmentBlob(
     att.id,
     'partes'
   );
-  const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc')));
+  const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), orderBy('ordem', 'asc'), limit(30)));
   if (snap.empty) {
     throw new Error('Conteúdo do anexo não encontrado.');
   }
@@ -837,7 +837,7 @@ export async function removeActivityReportAttachmentFiles(
       att.id,
       'partes'
     );
-    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1)));
+    const snap = await getDocs(query(partsRef, where('ordem', '>=', 1), limit(30)));
     for (const d of snap.docs) {
       await deleteDoc(d.ref);
     }

@@ -30,6 +30,7 @@ interface UnitSelectorViewProps {
   canEditUnit?: (unitId: string) => boolean;
   onEditUnit?: (unitId: string) => void;
   linkedPartnersCountByUnitId?: Record<string, number>;
+  hydratedUnitIds?: string[];
 }
 
 export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
@@ -43,6 +44,7 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
   canEditUnit,
   onEditUnit,
   linkedPartnersCountByUnitId,
+  hydratedUnitIds,
 }) => {
   const [search, setSearch] = useState('');
   const [viewFilter, setViewFilter] = useState<
@@ -302,22 +304,31 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
                   ) : null}
 
                   <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 tabular-nums">
-                    <div>
-                      <p className="text-[11px] font-medium text-slate-500">
-                        Registros na base
-                      </p>
-                      <p className="mt-0.5 font-mono text-base font-bold text-slate-900">
-                        {formatNumberBR(totalRecords)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium text-slate-500">
-                        Alertas em aberto
-                      </p>
-                      <p className="mt-0.5 font-mono text-base font-bold text-slate-900">
-                        {formatNumberBR(activeAlerts)}
-                      </p>
-                    </div>
+                    {!cloudInitialized || !hydratedUnitIds || hydratedUnitIds.includes(unit.id) ? (
+                      <>
+                        <div>
+                          <p className="text-[11px] font-medium text-slate-500">
+                            Registros na base
+                          </p>
+                          <p className="mt-0.5 font-mono text-base font-bold text-slate-900">
+                            {formatNumberBR(totalRecords)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[11px] font-medium text-slate-500">
+                            Alertas em aberto
+                          </p>
+                          <p className="mt-0.5 font-mono text-base font-bold text-slate-900">
+                            {formatNumberBR(activeAlerts)}
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="col-span-2 flex items-center justify-between text-[11px] text-slate-500">
+                        <span>Indicadores e contratos carregados ao abrir</span>
+                        <span className="font-semibold text-[#00609e]">Sob demanda</span>
+                      </div>
+                    )}
                   </div>
                   {linkedPartnersCountByUnitId && (linkedPartnersCountByUnitId[unit.id] || 0) > 0 && (
                     <p className="mt-2.5 text-[11px] font-medium text-[#0F4C5C]">

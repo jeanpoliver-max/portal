@@ -89,7 +89,7 @@ export const PUBLIC_TOPICS: PublicTopicMeta[] = [
     id: 'producao_assistencial',
     label: 'Produção Assistencial',
     shortLabel: 'Assistencial',
-    subtitle: 'Atendimentos UPA 24h realizados comparados às metas pactuadas.',
+    subtitle: 'Atendimentos assistenciais realizados comparados às metas pactuadas.',
   },
   {
     id: 'servicos_agenda',
@@ -364,7 +364,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
 
       kpis = [
         {
-          label: 'Atendimentos UPA 24h',
+          label: 'Atendimentos Assistenciais',
           value: formatNumberBR(totalAtend),
           detail:
             totalMetaAtend > 0
@@ -646,7 +646,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
         },
       ];
 
-      chartTitle = 'Produção Assistencial UPA 24h';
+      chartTitle = 'Produção Assistencial';
       chartSubtitle = 'Realizado vs. Meta com classificação semântica dinâmica';
       chartUnit = 'atend.';
       chartData = assist.map((a) => {
