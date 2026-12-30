@@ -2082,11 +2082,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </button>
               </div>
             </form>
-          ) : (
-            <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs text-slate-600">
-              A criação e exclusão de novas unidades é restrita ao Master Admin. Utilize os botões de edição abaixo para atualizar os dados cadastrais da unidade autorizada.
-            </div>
-          )}
+          ) : null}
 
           <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
@@ -3396,27 +3392,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           )}
 
           {/* Painel de Importação / Exportação Excel (.xlsx / .csv) */}
+          {(canUpload || (canDownload && contratosList.length > 0)) && (
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="max-w-2xl">
                 <h3 className="flex items-center gap-2 font-display text-sm font-bold text-slate-900">
                   <FileSpreadsheet className="h-4 w-4 text-[#00609e]" />
-                  Importar ou Exportar Contratos via Excel (.xlsx / .csv)
+                  {canUpload && canDownload
+                    ? 'Importar ou Exportar Contratos via Excel (.xlsx / .csv)'
+                    : canUpload
+                    ? 'Importar Contratos via Excel (.xlsx / .csv)'
+                    : 'Exportar Contratos via Excel (.xlsx)'}
                 </h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Envie sua planilha no formato da <strong>Consolidação Master</strong> (mesmo com linhas de título mescladas no topo). O sistema identifica automaticamente as colunas (Lote, ID, Nº Contrato, Fornecedor, CNPJ, Categoria, Objeto, Valor, Início, Término, Renovação, Status e Aditivos), valida os dados e exibe uma prévia antes de gravar na nuvem.
-                </p>
+                {canUpload && (
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    Envie sua planilha no formato da <strong>Consolidação Master</strong> (mesmo com linhas de título mescladas no topo). O sistema identifica automaticamente as colunas (Lote, ID, Nº Contrato, Fornecedor, CNPJ, Categoria, Objeto, Valor, Início, Término, Renovação, Status e Aditivos), valida os dados e exibe uma prévia antes de gravar na nuvem.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void downloadContractsExcelTemplate()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5 text-[#00609e]" />
-                  Baixar Modelo Excel (.xlsx)
-                </button>
+                {canUpload && (
+                  <button
+                    type="button"
+                    onClick={() => void downloadContractsExcelTemplate()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#00609e]" />
+                    Baixar Modelo Excel (.xlsx)
+                  </button>
+                )}
 
                 {canDownload && contratosList.length > 0 && (
                   <button
@@ -3429,7 +3434,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </button>
                 )}
 
-                {canUpload ? (
+                {canUpload && (
                   <label className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00609e] px-3.5 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer whitespace-nowrap">
                     <Upload className="h-3.5 w-3.5" />
                     {conExcelLoading ? 'Lendo planilha...' : 'Importar Excel / CSV'}
@@ -3441,11 +3446,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       disabled={conExcelLoading}
                     />
                   </label>
-                ) : (
-                  <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-500">
-                    <Lock className="h-3.5 w-3.5" />
-                    Upload restrito
-                  </span>
                 )}
               </div>
             </div>
@@ -3578,6 +3578,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             )}
           </div>
+          )}
 
           <form
             ref={conFormRef}
@@ -3856,45 +3857,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  Arquivo do Contrato (PDF, DOCX ou imagem — máx.{' '}
-                  {formatFileSizeBR(MAX_CONTRACT_FILE_BYTES)})
-                </label>
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  {canUpload ? (
-                    <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                      <Upload className="h-3.5 w-3.5" />
-                      {conPreparedFile || conExistingFileMeta.nome
-                        ? 'Substituir arquivo'
-                        : 'Selecionar arquivo (Upload)'}
-                      <input
-                        type="file"
-                        accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,application/pdf"
-                        onChange={(e) => void handleSelectContratoFile(e)}
-                        className="hidden"
-                      />
-                    </label>
-                  ) : (
-                    <span className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-slate-100 px-3 text-xs text-slate-500">
-                      Upload restrito para este perfil
-                    </span>
-                  )}
-                  {conPreparedFile ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-800">
-                      <Paperclip className="h-3.5 w-3.5" />
-                      {conPreparedFile.fileName} ({formatFileSizeBR(conPreparedFile.size)})
-                    </span>
-                  ) : conExistingFileMeta.nome ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                      <Paperclip className="h-3.5 w-3.5" />
-                      {conExistingFileMeta.nome} ({formatFileSizeBR(conExistingFileMeta.tamanho)})
-                    </span>
-                  ) : (
-                    <span className="text-xs text-slate-400">Nenhum arquivo selecionado</span>
-                  )}
+              {(canUpload || conExistingFileMeta.nome) && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Arquivo do Contrato (PDF, DOCX ou imagem — máx.{' '}
+                    {formatFileSizeBR(MAX_CONTRACT_FILE_BYTES)})
+                  </label>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {canUpload && (
+                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                        <Upload className="h-3.5 w-3.5" />
+                        {conPreparedFile || conExistingFileMeta.nome
+                          ? 'Substituir arquivo'
+                          : 'Selecionar arquivo (Upload)'}
+                        <input
+                          type="file"
+                          accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,application/pdf"
+                          onChange={(e) => void handleSelectContratoFile(e)}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                    {conPreparedFile ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-800">
+                        <Paperclip className="h-3.5 w-3.5" />
+                        {conPreparedFile.fileName} ({formatFileSizeBR(conPreparedFile.size)})
+                      </span>
+                    ) : conExistingFileMeta.nome ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                        <Paperclip className="h-3.5 w-3.5" />
+                        {conExistingFileMeta.nome} ({formatFileSizeBR(conExistingFileMeta.tamanho)})
+                      </span>
+                    ) : canUpload ? (
+                      <span className="text-xs text-slate-400">Nenhum arquivo selecionado</span>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             <div>
@@ -3936,7 +3935,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       })`}
                 </button>
               ) : (
-                <span className="text-xs text-slate-400">Download de relatórios restrito</span>
+                <div />
               )}
 
               <div className="flex items-center gap-2">

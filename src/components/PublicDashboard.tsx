@@ -1834,7 +1834,7 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                     <th className="px-4 py-3 text-right whitespace-nowrap">Valor</th>
                     <th className="px-4 py-3 whitespace-nowrap">Período de Vigência</th>
                     <th className="px-4 py-3">Vínculo Contrato Mãe</th>
-                    <th className="px-4 py-3 text-right">Documento</th>
+                    {canDownload && <th className="px-4 py-3 text-right">Documento</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -1926,9 +1926,9 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          {c.arquivo_nome ? (
-                            canDownload ? (
+                        {canDownload && (
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            {c.arquivo_nome ? (
                               <button
                                 type="button"
                                 disabled={downloadingContractId === c.id}
@@ -1940,12 +1940,10 @@ export const PublicDashboard: React.FC<PublicDashboardProps> = ({
                                 {downloadingContractId === c.id ? 'Baixando...' : 'Baixar'}
                               </button>
                             ) : (
-                              <span className="text-xs text-slate-400">Download restrito</span>
-                            )
-                          ) : (
-                            <span className="text-xs text-slate-400">Sem anexo</span>
-                          )}
-                        </td>
+                              <span className="text-xs text-slate-400">Sem anexo</span>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

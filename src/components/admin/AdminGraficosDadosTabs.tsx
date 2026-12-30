@@ -433,81 +433,80 @@ export const AdminDadosSegurancaTab: React.FC<AdminDadosSegurancaTabProps> = ({
           </h3>
         </div>
 
-        <div className="space-y-3 border-b border-slate-100 pb-4">
-          <p className="text-xs font-semibold text-slate-700">Backup Completo JSON</p>
-          <div className="flex flex-wrap gap-2.5">
-            {canDownload && (
-              <button
-                type="button"
-                onClick={handleExportJSON}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A47] cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Exportar Base JSON
-              </button>
-            )}
-            {canUpload && (isMaster || (canGoals && canContracts)) && (
-              <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                <Upload className="h-3.5 w-3.5" />
-                Importar JSON
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleImportJSON}
-                  className="hidden"
-                />
-              </label>
-            )}
-            {!canDownload && !(canUpload && (isMaster || (canGoals && canContracts))) && (
-              <span className="text-xs text-slate-400">
-                Sem permissão de exportação/importação JSON nesta unidade.
-              </span>
-            )}
+        {(canDownload || (canUpload && (isMaster || (canGoals && canContracts)))) && (
+          <div className="space-y-3 border-b border-slate-100 pb-4">
+            <p className="text-xs font-semibold text-slate-700">Backup Completo JSON</p>
+            <div className="flex flex-wrap gap-2.5">
+              {canDownload && (
+                <button
+                  type="button"
+                  onClick={handleExportJSON}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C5C] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A47] cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar Base JSON
+                </button>
+              )}
+              {canUpload && (isMaster || (canGoals && canContracts)) && (
+                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                  <Upload className="h-3.5 w-3.5" />
+                  Importar JSON
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleImportJSON}
+                    className="hidden"
+                  />
+                </label>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="space-y-3 border-b border-slate-100 pb-4">
-          <p className="text-xs font-semibold text-slate-700">
-            Tabela Específica em CSV (variáveis primárias)
-          </p>
-          <select
-            value={csvTarget}
-            onChange={(e) => setCsvTarget(e.target.value as typeof csvTarget)}
-            className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
-          >
-            <option value="indicadores_meta">Indicadores de Meta e Realizado</option>
-            <option value="producao_especialidades">
-              Produção Assistencial e Especialidades
-            </option>
-            <option value="producao_medica">Produção Médica por Profissional</option>
-            <option value="ouvidoria">Ouvidoria</option>
-            <option value="alertas_encaminhamentos">Alertas e Encaminhamentos</option>
-          </select>
-          <div className="flex flex-wrap gap-2.5">
-            {canDownload && (
-              <button
-                type="button"
-                onClick={handleExportCSV}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Exportar CSV
-              </button>
-            )}
-            {canUpload && canGoals && (
-              <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                <Upload className="h-3.5 w-3.5" />
-                Importar CSV
-                <input
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={handleImportCSV}
-                  className="hidden"
-                />
-              </label>
-            )}
+        {(canDownload || (canUpload && canGoals)) && (
+          <div className="space-y-3 border-b border-slate-100 pb-4">
+            <p className="text-xs font-semibold text-slate-700">
+              Tabela Específica em CSV (variáveis primárias)
+            </p>
+            <select
+              value={csvTarget}
+              onChange={(e) => setCsvTarget(e.target.value as typeof csvTarget)}
+              className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-xs"
+            >
+              <option value="indicadores_meta">Indicadores de Meta e Realizado</option>
+              <option value="producao_especialidades">
+                Produção Assistencial e Especialidades
+              </option>
+              <option value="producao_medica">Produção Médica por Profissional</option>
+              <option value="ouvidoria">Ouvidoria</option>
+              <option value="alertas_encaminhamentos">Alertas e Encaminhamentos</option>
+            </select>
+            <div className="flex flex-wrap gap-2.5">
+              {canDownload && (
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar CSV
+                </button>
+              )}
+              {canUpload && canGoals && (
+                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                  <Upload className="h-3.5 w-3.5" />
+                  Importar CSV
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleImportCSV}
+                    className="hidden"
+                  />
+                </label>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {canDelete && (isMaster || canGoals) && (
           <div className="space-y-3">
