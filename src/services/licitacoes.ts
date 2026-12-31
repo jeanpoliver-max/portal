@@ -30,6 +30,7 @@ export const LICITACAO_MODALIDADES: LicitacaoModalidade[] = [
   'Pregão Eletrônico',
   'Concorrência',
   'Dispensa',
+  'Credenciamento',
   'Chamamento Público / Credenciamento',
   'Outro',
 ];

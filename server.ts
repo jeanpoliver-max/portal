@@ -111,6 +111,7 @@ const VALID_MODALIDADES = [
   'Pregão Eletrônico',
   'Concorrência',
   'Dispensa',
+  'Credenciamento',
   'Chamamento Público / Credenciamento',
   'Outro',
 ] as const;
@@ -145,6 +146,7 @@ const LICITACAO_RESPONSE_SCHEMA = {
         'Pregão Eletrônico',
         'Concorrência',
         'Dispensa',
+        'Credenciamento',
         'Chamamento Público / Credenciamento',
         'Outro',
       ],
@@ -191,7 +193,7 @@ const EXTRACTION_PROMPT =
   '- orgao: nome do órgão/prefeitura/fundo municipal\n' +
   '- estado: sigla da UF (ex.: SP, SC, PR, MG)\n' +
   '- municipio: nome do município\n' +
-  '- modalidade: classificar exatamente entre ("Pregão Eletrônico", "Concorrência", "Dispensa", "Chamamento Público / Credenciamento", "Outro")\n' +
+  '- modalidade: classificar exatamente entre ("Pregão Eletrônico", "Concorrência", "Dispensa", "Credenciamento", "Chamamento Público / Credenciamento", "Outro")\n' +
   '- data_sessao: data e hora da abertura/sessão no formato YYYY-MM-DDTHH:mm (se houver; caso contrário, "")\n' +
   '- valor_estimado: número decimal puro (ex.: 450000.00), sem "R$" ou pontos de milhar (ou null se não informado)\n' +
   '- resumo: resumo executivo objetivo contendo (1) objeto principal, (2) principais exigências de habilitação/atestados técnicos identificados e (3) prazo ou local de execução.\n\n' +
@@ -220,6 +222,9 @@ function normalizeModalidade(val: unknown): ModalidadeLicitacao {
   if (lower.includes('pregao')) return 'Pregão Eletrônico';
   if (lower.includes('concorrencia')) return 'Concorrência';
   if (lower.includes('dispensa') || lower.includes('inexigib')) return 'Dispensa';
+  if (lower.includes('credenciament') && !lower.includes('chamamento')) {
+    return 'Credenciamento';
+  }
   if (lower.includes('chamamento') || lower.includes('credenciament')) {
     return 'Chamamento Público / Credenciamento';
   }

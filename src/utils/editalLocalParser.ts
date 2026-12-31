@@ -31,7 +31,7 @@ Regras obrigatórias:
 - "orgao": nome completo do órgão, prefeitura, secretaria, consórcio ou fundo municipal. Se não constar, "".
 - "estado": sigla UF com exatamente 2 letras maiúsculas (ex.: "SC", "PR", "SP"). Se não constar, "".
 - "municipio": nome do município (sem repetir a UF). Se não constar, "".
-- "modalidade": use EXATAMENTE uma destas opções: "Pregão Eletrônico", "Concorrência", "Dispensa", "Chamamento Público / Credenciamento" ou "Outro".
+- "modalidade": use EXATAMENTE uma destas opções: "Pregão Eletrônico", "Concorrência", "Dispensa", "Credenciamento", "Chamamento Público / Credenciamento" ou "Outro".
 - "data_sessao": data e hora da sessão pública / abertura no formato "YYYY-MM-DDTHH:mm" (horário de Brasília). Se não constar, "".
 - "valor_estimado": número decimal puro em reais, sem "R$" e sem separador de milhar (ex.: 1250000.50). Se sigiloso ou não informado, use null.
 - "resumo": resumo executivo direto em português organizado em 3 pontos: (1) Objeto; (2) Principais exigências de habilitação e atestados técnicos; (3) Prazo de vigência e local de execução.
@@ -128,6 +128,9 @@ function normalizeModalidade(raw: unknown): LicitacaoModalidade {
   }
   const low = stripAccents(s).toLowerCase();
   if (low.includes('pregao')) return 'Pregão Eletrônico';
+  if (low.includes('credenciamento') && !low.includes('chamamento')) {
+    return 'Credenciamento';
+  }
   if (
     low.includes('chamamento') ||
     low.includes('credenciamento') ||
@@ -324,6 +327,9 @@ function detectModalidadeFromText(headerText: string): LicitacaoModalidade {
   const norm = stripAccents(headerText).toLowerCase();
   if (/preg[a]o\s+eletronico|\bpe\s*n?[°º.]?\s*\d{1,5}\s*\/\s*20\d{2}/.test(norm)) {
     return 'Pregão Eletrônico';
+  }
+  if (/credenciamento/.test(norm) && !/chamamento\s+publico/.test(norm)) {
+    return 'Credenciamento';
   }
   if (
     /chamamento\s+publico|credenciamento|organizacao\s+social|termo\s+de\s+colaboracao|selecao\s+publica/.test(

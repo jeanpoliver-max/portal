@@ -1063,7 +1063,7 @@
         "orgao": { "type": "string", "maxLength": 240 },
         "estado": { "type": "string", "maxLength": 2, "pattern": "^([A-Z]{2})?$" },
         "municipio": { "type": "string", "maxLength": 160 },
-        "modalidade": { "type": "string", "enum": ["Pregão Eletrônico", "Concorrência", "Dispensa", "Chamamento Público / Credenciamento", "Outro"], "maxLength": 60 },
+        "modalidade": { "type": "string", "enum": ["Pregão Eletrônico", "Concorrência", "Dispensa", "Credenciamento", "Chamamento Público / Credenciamento", "Outro"], "maxLength": 60 },
         "data_sessao": { "type": "string", "maxLength": 16, "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})?$" },
         "valor_estimado": { "type": "number" },
         "resumo": { "type": "string", "maxLength": 6000 },

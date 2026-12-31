@@ -134,7 +134,7 @@ service cloud.firestore {
         && data.estado is string && data.estado.size() <= 2 && data.estado.matches('^([A-Z]{2})?$')
         && data.municipio is string && data.municipio.size() <= 160
         && data.modalidade is string && data.modalidade.size() <= 60
-        && data.modalidade in ['Pregão Eletrônico', 'Concorrência', 'Dispensa', 'Chamamento Público / Credenciamento', 'Outro']
+        && data.modalidade in ['Pregão Eletrônico', 'Concorrência', 'Dispensa', 'Credenciamento', 'Chamamento Público / Credenciamento', 'Outro']
         && data.data_sessao is string && data.data_sessao.size() <= 16 && data.data_sessao.matches('^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})?$')
         && (data.valor_estimado == null || (isNonNegNumber(data.valor_estimado) && data.valor_estimado <= 10000000000000))
         && data.resumo is string && data.resumo.size() <= 6000
