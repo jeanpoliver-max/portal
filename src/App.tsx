@@ -362,8 +362,13 @@ export default function App() {
           setActiveView('portal');
           immediateHydrateUnit = loadedUnits.find((u) => u.id === urlUnit);
         } else if (loadedUnits.length > 0) {
+          const firstEditableUnit = loadedUnits.find((u) =>
+            canUserOpenAdminArea(userObj, u.id)
+          );
           setAdminUnitId((prev) =>
-            loadedUnits.some((u) => u.id === prev) ? prev : loadedUnits[0].id
+            loadedUnits.some((u) => u.id === prev && canUserOpenAdminArea(userObj, u.id))
+              ? prev
+              : firstEditableUnit?.id || loadedUnits[0].id
           );
           setSelectedUnitId((prev) => {
             const validPrev = prev && loadedUnits.some((u) => u.id === prev) ? prev : null;
@@ -419,9 +424,12 @@ export default function App() {
 
   useEffect(() => {
     if (!cloudInitialized || !portalUser || activeView !== 'admin') return;
-    if (adminUnitId && store.units.some((u) => u.id === adminUnitId)) {
-      if (!hydratedUnitIdsRef.current.has(adminUnitId)) {
-        void ensureUnitHydrated(adminUnitId);
+    const targetAdminId =
+      store.units.find((u) => u.id === adminUnitId && canUserOpenAdminArea(portalUser, u.id))?.id ||
+      store.units.find((u) => canUserOpenAdminArea(portalUser, u.id))?.id;
+    if (targetAdminId) {
+      if (!hydratedUnitIdsRef.current.has(targetAdminId)) {
+        void ensureUnitHydrated(targetAdminId);
       }
     }
   }, [activeView, adminUnitId, cloudInitialized, ensureUnitHydrated, portalUser, store.units]);
@@ -671,10 +679,21 @@ export default function App() {
     return store.units.find((u) => u.id === selectedUnitId) || store.units[0];
   }, [selectedUnitId, store.units]);
 
+  const adminPermittedUnits = useMemo(
+    () => store.units.filter((u) => canUserOpenAdminArea(portalUser, u.id)),
+    [store.units, portalUser]
+  );
+
   const activeAdminUnit: DashboardUnitDatabase | undefined = useMemo(() => {
+    if (adminPermittedUnits.length > 0) {
+      return (
+        adminPermittedUnits.find((u) => u.id === adminUnitId) ||
+        adminPermittedUnits[0]
+      );
+    }
     if (store.units.length === 0) return undefined;
     return store.units.find((u) => u.id === adminUnitId) || store.units[0];
-  }, [adminUnitId, store.units]);
+  }, [adminPermittedUnits, adminUnitId, store.units]);
 
   const activePublicPermissions = useMemo(() => {
     return getEffectiveUnitPermissions(portalUser, activePublicUnit?.id || '');
@@ -684,10 +703,7 @@ export default function App() {
     return getEffectiveUnitPermissions(portalUser, activeAdminUnit?.id || '');
   }, [portalUser, activeAdminUnit?.id]);
 
-  const canOpenAdminFromHeader = useMemo(() => {
-    const refUnitId = selectedUnitId || activeAdminUnit?.id;
-    return canUserOpenAdminArea(portalUser, refUnitId);
-  }, [portalUser, selectedUnitId, activeAdminUnit?.id]);
+  const canOpenAdminFromHeader = adminPermittedUnits.length > 0;
 
   const canOpenMasterAccess = Boolean(
     portalUser &&
@@ -1237,14 +1253,15 @@ export default function App() {
       setActiveView('portal');
       return;
     }
-    const targetId = selectedUnitId || activeAdminUnit?.id;
-    if (!canUserOpenAdminArea(portalUser, targetId)) {
-      showToast('Seu perfil possui acesso somente leitura nesta unidade.');
+    const targetId =
+      selectedUnitId && canUserOpenAdminArea(portalUser, selectedUnitId)
+        ? selectedUnitId
+        : activeAdminUnit?.id;
+    if (!targetId || !canUserOpenAdminArea(portalUser, targetId)) {
+      showToast('Seu perfil possui acesso somente leitura nas unidades liberadas.');
       return;
     }
-    if (selectedUnitId) {
-      setAdminUnitId(selectedUnitId);
-    }
+    setAdminUnitId(targetId);
     setAdminInitialTab(targetTab);
     setActiveView('admin');
     setMobileNavOpen(false);
@@ -1393,10 +1410,6 @@ export default function App() {
 
   const showUnitDashboardSidebar =
     activeView === 'portal' && selectedUnitId !== null && Boolean(activePublicUnit);
-
-  const adminPermittedUnits = store.units.filter((u) =>
-    canUserOpenAdminArea(portalUser, u.id)
-  );
 
   const renderSidebarNav = () => {
     if (!activePublicUnit) return null;

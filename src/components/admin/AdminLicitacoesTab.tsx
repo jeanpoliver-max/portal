@@ -92,6 +92,20 @@ function parseValorEstimadoInput(raw: string): number | null {
   return Math.round(parsed * 100) / 100;
 }
 
+function toSafeHttpUrl(raw?: string | null): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function getStatusBadgeClasses(status: LicitacaoStatusAnalise): string {
   switch (status) {
     case 'Em Análise':
@@ -1438,14 +1452,18 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                       <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
                         {docItem.tipo}
                       </span>
-                      <a
-                        href={docItem.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="truncate font-medium text-[#00609e] hover:underline"
-                      >
-                        {docItem.titulo}
-                      </a>
+                      {toSafeHttpUrl(docItem.url) ? (
+                        <a
+                          href={toSafeHttpUrl(docItem.url)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="truncate font-medium text-[#00609e] hover:underline"
+                        >
+                          {docItem.titulo}
+                        </a>
+                      ) : (
+                        <span className="truncate font-medium text-slate-600">{docItem.titulo}</span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1728,20 +1746,24 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                           <span className="text-[11px] font-medium text-slate-500">
                             Documentos ({rec.documentos_links.length}):
                           </span>
-                          {rec.documentos_links.map((docLink) => (
-                            <a
-                              key={docLink.id}
-                              href={docLink.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#00609e] hover:border-[#00609e]/40 hover:bg-sky-50"
-                              title={`${docLink.tipo}: ${docLink.titulo}`}
-                            >
-                              <ExternalLink className="h-3 w-3 shrink-0" />
-                              <span className="text-slate-500">{docLink.tipo}:</span>
-                              <span>{docLink.titulo}</span>
-                            </a>
-                          ))}
+                          {rec.documentos_links.map((docLink) => {
+                            const safeDocUrl = toSafeHttpUrl(docLink.url);
+                            if (!safeDocUrl) return null;
+                            return (
+                              <a
+                                key={docLink.id}
+                                href={safeDocUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#00609e] hover:border-[#00609e]/40 hover:bg-sky-50"
+                                title={`${docLink.tipo}: ${docLink.titulo}`}
+                              >
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                                <span className="text-slate-500">{docLink.tipo}:</span>
+                                <span>{docLink.titulo}</span>
+                              </a>
+                            );
+                          })}
                         </div>
                       )}
 
@@ -1798,9 +1820,9 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                           </button>
                         </>
                       )}
-                      {rec.link_drive && /^https?:\/\//i.test(rec.link_drive) && (
+                      {toSafeHttpUrl(rec.link_drive) && (
                         <a
-                          href={rec.link_drive}
+                          href={toSafeHttpUrl(rec.link_drive)!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#00609e] hover:bg-slate-50"
