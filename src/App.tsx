@@ -194,6 +194,7 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [splashLogoFailed, setSplashLogoFailed] = useState(false);
 
   const pdfBuilderRef = useRef<(() => PdfReportPayload) | null>(null);
   const storeRef = useRef(store);
@@ -1296,11 +1297,22 @@ export default function App() {
   if (authChecking) {
     return (
       <div className="bg-hemera-login flex min-h-screen items-center justify-center px-4">
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-[#48a6f7]/25 bg-white px-8 py-7 text-center shadow-2xl shadow-slate-950/40">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-[#00609e]" />
-          <p className="text-xs font-semibold text-slate-800">
-            Validando credenciais e permissões no portal Hemera Gestão...
-          </p>
+        <div className="flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border border-[#48a6f7]/25 bg-white px-8 py-8 text-center shadow-2xl shadow-slate-950/40">
+          {!splashLogoFailed && (
+            <img
+              src={`${import.meta.env.BASE_URL}assets/hemera-logo.png`}
+              alt="Hêmera Gestão — Governança, Estratégia e Performance"
+              referrerPolicy="no-referrer"
+              onError={() => setSplashLogoFailed(true)}
+              className="max-h-36 w-auto object-contain select-none"
+            />
+          )}
+          <div className="flex items-center gap-2.5 pt-1">
+            <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-200 border-t-[#00609e]" />
+            <p className="text-xs font-semibold text-slate-700">
+              Conectando ao portal Hêmera Gestão...
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -1665,10 +1677,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleBackToHomeHub}
-                className="font-display font-bold text-slate-900 whitespace-nowrap shrink-0 hover:text-[#00609e] cursor-pointer"
+                className="inline-flex items-center gap-2 font-display font-bold text-slate-900 whitespace-nowrap shrink-0 hover:text-[#00609e] cursor-pointer"
                 title="Voltar à Central de Módulos"
               >
-                Hêmera Gestão
+                <img
+                  src={`${import.meta.env.BASE_URL}assets/hemera-favicon.png`}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="h-6 w-6 shrink-0 rounded-xs object-contain select-none"
+                />
+                <span>Hêmera Gestão</span>
               </button>
               <span
                 aria-hidden="true"
