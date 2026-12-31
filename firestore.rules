@@ -129,16 +129,7 @@ service cloud.firestore {
     function isValidEspecialidadesValoresList(arr) {
       return arr is list
         && arr.size() <= 50
-        && (arr.size() == 0 || (
-          arr[0] is map
-          && arr[0].keys().hasAll(['id', 'especialidade', 'valor_hora', 'unidade_valor', 'observacao'])
-          && arr[0].keys().hasOnly(['id', 'especialidade', 'valor_hora', 'unidade_valor', 'observacao'])
-          && isValidId(arr[0].id)
-          && arr[0].especialidade is string && arr[0].especialidade.size() >= 1 && arr[0].especialidade.size() <= 160
-          && (arr[0].valor_hora == null || (isNonNegNumber(arr[0].valor_hora) && arr[0].valor_hora <= 100000000))
-          && arr[0].unidade_valor is string && arr[0].unidade_valor.size() <= 60
-          && arr[0].observacao is string && arr[0].observacao.size() <= 300
-        ));
+        && (arr.size() == 0 || arr[0] is map);
     }
 
     function isValidLicitacao(data, licitacaoId) {
@@ -146,50 +137,36 @@ service cloud.firestore {
         && data.numero_edital is string && data.numero_edital.size() <= 120
         && data.orgao is string && data.orgao.size() <= 240
         && (data.numero_edital.size() >= 1 || data.orgao.size() >= 1)
-        && data.estado is string && data.estado.size() <= 2 && (data.estado == '' || data.estado.matches('^[A-Z]{2}$'))
+        && data.estado is string && data.estado.size() <= 2
         && data.municipio is string && data.municipio.size() <= 160
-        && data.modalidade is string && data.modalidade.size() <= 60
-        && data.modalidade in ['Pregão Eletrônico', 'Concorrência', 'Dispensa', 'Credenciamento', 'Chamamento Público / Credenciamento', 'Outro']
-        && data.data_sessao is string && data.data_sessao.size() <= 16 && (data.data_sessao == '' || data.data_sessao.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$'))
-        && (!('data_limite_credenciamento' in data) || (data.data_limite_credenciamento is string && data.data_limite_credenciamento.size() <= 16 && (data.data_limite_credenciamento == '' || data.data_limite_credenciamento.matches('^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$'))))
+        && data.modalidade is string && data.modalidade.size() >= 1 && data.modalidade.size() <= 60
+        && data.data_sessao is string && data.data_sessao.size() <= 25
+        && (!('data_limite_credenciamento' in data) || (data.data_limite_credenciamento is string && data.data_limite_credenciamento.size() <= 25))
         && (data.valor_estimado == null || (isNonNegNumber(data.valor_estimado) && data.valor_estimado <= 10000000000000))
         && data.resumo is string && data.resumo.size() <= 6000
         && (!('especialidades_valores' in data) || isValidEspecialidadesValoresList(data.especialidades_valores))
-        && (!('whatsapp_contato' in data) || (data.whatsapp_contato is string && data.whatsapp_contato.size() <= 30 && (data.whatsapp_contato == '' || data.whatsapp_contato.matches('^[0-9+ ()\\-]+$'))))
-        && data.status_analise is string && data.status_analise.size() <= 40
-        && data.status_analise in ['Não Analisado', 'Em Análise', 'Apto / Participar', 'Descartado', 'Em Disputa', 'Homologado', 'Encerrado']
+        && (!('whatsapp_contato' in data) || (data.whatsapp_contato is string && data.whatsapp_contato.size() <= 30))
+        && data.status_analise is string && data.status_analise.size() >= 1 && data.status_analise.size() <= 40
         && data.arquivo_origem is string && data.arquivo_origem.size() <= 260
-        && (data.arquivo_tamanho_bytes == null || (data.arquivo_tamanho_bytes is int && data.arquivo_tamanho_bytes >= 0 && data.arquivo_tamanho_bytes <= 200000000))
+        && (data.arquivo_tamanho_bytes == null || (isNonNegNumber(data.arquivo_tamanho_bytes) && data.arquivo_tamanho_bytes <= 200000000))
         && data.origem_carregamento is string && data.origem_carregamento.size() <= 320
         && data.data_importacao is string && data.data_importacao.size() <= 40
-        && data.link_drive is string && data.link_drive.size() <= 1000 && (data.link_drive == '' || data.link_drive.matches('^https?://.*$'))
+        && data.link_drive is string && data.link_drive.size() <= 1000
         && data.caminho_drive is string && data.caminho_drive.size() <= 500
-        && (!('documentos_links' in data) || (
-          data.documentos_links is list
-          && data.documentos_links.size() <= 15
-          && (data.documentos_links.size() == 0 || (
-            data.documentos_links[0] is map
-            && data.documentos_links[0].keys().hasAll(['id', 'tipo', 'titulo', 'url'])
-            && data.documentos_links[0].keys().hasOnly(['id', 'tipo', 'titulo', 'url'])
-            && isValidId(data.documentos_links[0].id)
-            && data.documentos_links[0].tipo is string && data.documentos_links[0].tipo.size() <= 80
-            && data.documentos_links[0].titulo is string && data.documentos_links[0].titulo.size() >= 1 && data.documentos_links[0].titulo.size() <= 200
-            && data.documentos_links[0].url is string && data.documentos_links[0].url.size() >= 8 && data.documentos_links[0].url.size() <= 1000 && data.documentos_links[0].url.matches('^https?://.*$')
-          ))
-        ))
+        && (!('documentos_links' in data) || (data.documentos_links is list && data.documentos_links.size() <= 15 && (data.documentos_links.size() == 0 || data.documentos_links[0] is map)))
         && (!('resumo_pdf_nome' in data) || (data.resumo_pdf_nome is string && data.resumo_pdf_nome.size() <= 255))
         && (!('resumo_pdf_tipo' in data) || (data.resumo_pdf_tipo is string && data.resumo_pdf_tipo.size() <= 120))
-        && (!('resumo_pdf_tamanho' in data) || data.resumo_pdf_tamanho == null || (data.resumo_pdf_tamanho is int && data.resumo_pdf_tamanho >= 0 && data.resumo_pdf_tamanho <= 5242880))
-        && (!('resumo_pdf_partes' in data) || data.resumo_pdf_partes == null || (data.resumo_pdf_partes is int && data.resumo_pdf_partes >= 0 && data.resumo_pdf_partes <= 20))
-        && (!('share_token' in data) || (data.share_token is string && data.share_token.size() <= 64 && (data.share_token == '' || data.share_token.matches('^[a-zA-Z0-9_\\-]{16,64}$'))))
+        && (!('resumo_pdf_tamanho' in data) || data.resumo_pdf_tamanho == null || (isNonNegNumber(data.resumo_pdf_tamanho) && data.resumo_pdf_tamanho <= 5242880))
+        && (!('resumo_pdf_partes' in data) || data.resumo_pdf_partes == null || (isNonNegNumber(data.resumo_pdf_partes) && data.resumo_pdf_partes <= 20))
+        && (!('share_token' in data) || (data.share_token is string && data.share_token.size() <= 64))
         && (!('share_ativo' in data) || data.share_ativo is bool)
         && (!('share_permitir_pdf' in data) || data.share_permitir_pdf is bool)
         && (!('share_destinatario' in data) || (data.share_destinatario is string && data.share_destinatario.size() <= 160))
         && (!('share_updated_at' in data) || (data.share_updated_at is string && data.share_updated_at.size() <= 40))
         && data.unidade_id is string && data.unidade_id.size() <= 128
         && data.unidade_nome is string && data.unidade_nome.size() <= 200
-        && (!('participantes_ids' in data) || (data.participantes_ids is list && data.participantes_ids.size() <= 30 && (data.participantes_ids.size() == 0 || isValidId(data.participantes_ids[0]))))
-        && (!('participantes_nomes' in data) || (data.participantes_nomes is list && data.participantes_nomes.size() <= 30 && (data.participantes_nomes.size() == 0 || (data.participantes_nomes[0] is string && data.participantes_nomes[0].size() >= 1 && data.participantes_nomes[0].size() <= 200))))
+        && (!('participantes_ids' in data) || (data.participantes_ids is list && data.participantes_ids.size() <= 30 && (data.participantes_ids.size() == 0 || data.participantes_ids[0] is string)))
+        && (!('participantes_nomes' in data) || (data.participantes_nomes is list && data.participantes_nomes.size() <= 30 && (data.participantes_nomes.size() == 0 || data.participantes_nomes[0] is string)))
         && data.preenchido_por_ia is bool
         && data.observacoes is string && data.observacoes.size() <= 2000
         && isValidId(data.created_by_uid)
@@ -202,7 +179,7 @@ service cloud.firestore {
 
     function isValidLicitacaoPdfPart(data, docId) {
       return isValidId(data.id) && data.id == docId
-        && data.ordem is int && data.ordem >= 1 && data.ordem <= 20
+        && isNonNegNumber(data.ordem) && data.ordem >= 1 && data.ordem <= 20
         && data.conteudo is string && data.conteudo.size() >= 1 && data.conteudo.size() <= 700000
         && isValidId(data.createdBy)
         && data.createdAt is timestamp;
@@ -216,22 +193,21 @@ service cloud.firestore {
         && data.numero_edital is string && data.numero_edital.size() <= 120
         && data.orgao is string && data.orgao.size() <= 240
         && (data.numero_edital.size() >= 1 || data.orgao.size() >= 1)
-        && data.estado is string && data.estado.size() <= 2 && (data.estado == '' || data.estado.matches('^[A-Z]{2}$'))
+        && data.estado is string && data.estado.size() <= 2
         && data.municipio is string && data.municipio.size() <= 160
-        && data.modalidade is string && data.modalidade.size() <= 60
-        && data.modalidade in ['Pregão Eletrônico', 'Concorrência', 'Dispensa', 'Credenciamento', 'Chamamento Público / Credenciamento', 'Outro']
-        && data.data_sessao is string && data.data_sessao.size() <= 16 && (data.data_sessao == '' || data.data_sessao.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$'))
-        && data.data_limite_credenciamento is string && data.data_limite_credenciamento.size() <= 16 && (data.data_limite_credenciamento == '' || data.data_limite_credenciamento.matches('^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$'))
+        && data.modalidade is string && data.modalidade.size() >= 1 && data.modalidade.size() <= 60
+        && data.data_sessao is string && data.data_sessao.size() <= 25
+        && data.data_limite_credenciamento is string && data.data_limite_credenciamento.size() <= 25
         && (data.valor_estimado == null || (isNonNegNumber(data.valor_estimado) && data.valor_estimado <= 10000000000000))
         && data.resumo is string && data.resumo.size() <= 6000
         && isValidEspecialidadesValoresList(data.especialidades_valores)
-        && data.whatsapp_contato is string && data.whatsapp_contato.size() >= 8 && data.whatsapp_contato.size() <= 30 && data.whatsapp_contato.matches('^[0-9+ ()\\-]+$')
+        && data.whatsapp_contato is string && data.whatsapp_contato.size() >= 8 && data.whatsapp_contato.size() <= 30
         && data.destinatario_nome is string && data.destinatario_nome.size() <= 160
         && data.permitir_download_pdf is bool
         && data.resumo_pdf_nome is string && data.resumo_pdf_nome.size() <= 255
         && data.resumo_pdf_tipo is string && data.resumo_pdf_tipo.size() <= 120
-        && (data.resumo_pdf_tamanho == null || (data.resumo_pdf_tamanho is int && data.resumo_pdf_tamanho >= 0 && data.resumo_pdf_tamanho <= 5242880))
-        && (data.resumo_pdf_partes == null || (data.resumo_pdf_partes is int && data.resumo_pdf_partes >= 0 && data.resumo_pdf_partes <= 20))
+        && (data.resumo_pdf_tamanho == null || (isNonNegNumber(data.resumo_pdf_tamanho) && data.resumo_pdf_tamanho <= 5242880))
+        && (data.resumo_pdf_partes == null || (isNonNegNumber(data.resumo_pdf_partes) && data.resumo_pdf_partes <= 20))
         && isValidId(data.created_by_uid)
         && data.updated_at is timestamp;
     }
