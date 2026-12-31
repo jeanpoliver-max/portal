@@ -213,11 +213,11 @@ export function formatWhatsappDisplay(raw: string | null | undefined): string {
 }
 
 function sanitizeWhatsappField(raw: string | null | undefined): string {
-  const cleaned = String(raw || '')
-    .replace(/[^0-9+\-\s()]/g, '')
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .replace(/[^0-9+\- ()]/g, '')
     .trim()
     .slice(0, 30);
-  return cleaned;
 }
 
 export function buildWhatsappUrl(phoneRaw: string | null | undefined, message: string): string {
@@ -413,7 +413,7 @@ function normalizeUf(raw: string): string {
 
 function normalizeValor(val: number | null | undefined): number | null {
   if (val === null || val === undefined || !Number.isFinite(val) || val < 0) return null;
-  return Math.round(val * 100) / 100;
+  return Math.min(10_000_000_000_000, Math.round(val * 100) / 100);
 }
 
 function mapDocToLicitacao(id: string, raw: Record<string, unknown>): LicitacaoRecord {
@@ -555,25 +555,27 @@ async function writeResumoPdfParts(
   chunks: string[],
   actorUid: string
 ): Promise<void> {
-  const batch = writeBatch(db);
-  chunks.forEach((conteudo, idx) => {
+  // Grava cada parte individualmente para evitar o limite do Firestore de 10 exists()/get()
+  // e o teto de 10 MiB por writeBatch em PDFs maiores (até 5 MB).
+  for (let idx = 0; idx < chunks.length; idx += 1) {
     const partId = `parte_${String(idx + 1).padStart(2, '0')}`;
     const partRef = doc(db, COLLECTION_PATH, docId, RESUMO_PARTES_SUBCOLLECTION, partId);
-    batch.set(partRef, {
+    await setDoc(partRef, {
       id: partId,
       ordem: idx + 1,
-      conteudo,
+      conteudo: chunks[idx],
       createdBy: actorUid,
       createdAt: serverTimestamp(),
     });
-  });
-  await batch.commit();
+  }
 }
 
 export async function saveLicitacao(
   input: SaveLicitacaoInput,
   actor: PortalUser
 ): Promise<LicitacaoRecord> {
+  const actorUid = auth.currentUser?.uid || actor.uid;
+  const actorNome = clampStr(actor.nome, 160) || clampStr(actor.email, 160) || 'Operador';
   const isNew = !input.id;
   const docId =
     input.id ||
@@ -592,13 +594,17 @@ export async function saveLicitacao(
   let resumo_pdf_tipo = input.remove_resumo_pdf ? '' : clampStr(input.resumo_pdf_tipo, 120);
   let resumo_pdf_tamanho: number | null = input.remove_resumo_pdf
     ? null
-    : typeof input.resumo_pdf_tamanho === 'number' && Number.isFinite(input.resumo_pdf_tamanho)
-    ? Math.round(input.resumo_pdf_tamanho)
+    : typeof input.resumo_pdf_tamanho === 'number' &&
+      Number.isFinite(input.resumo_pdf_tamanho) &&
+      input.resumo_pdf_tamanho >= 0
+    ? Math.min(5_242_880, Math.round(input.resumo_pdf_tamanho))
     : null;
   let resumo_pdf_partes: number | null = input.remove_resumo_pdf
     ? null
-    : typeof input.resumo_pdf_partes === 'number' && Number.isFinite(input.resumo_pdf_partes)
-    ? Math.round(input.resumo_pdf_partes)
+    : typeof input.resumo_pdf_partes === 'number' &&
+      Number.isFinite(input.resumo_pdf_partes) &&
+      input.resumo_pdf_partes >= 0
+    ? Math.min(20, Math.round(input.resumo_pdf_partes))
     : null;
 
   if (input.resumo_pdf_file) {
@@ -619,7 +625,7 @@ export async function saveLicitacao(
     newPdfChunks = chunks;
     resumo_pdf_nome = sanitizePdfFileName(input.resumo_pdf_file.name);
     resumo_pdf_tipo = 'application/pdf';
-    resumo_pdf_tamanho = Math.round(input.resumo_pdf_file.size);
+    resumo_pdf_tamanho = Math.min(5_242_880, Math.round(input.resumo_pdf_file.size));
     resumo_pdf_partes = chunks.length;
   }
 
@@ -645,7 +651,7 @@ export async function saveLicitacao(
       typeof input.arquivo_tamanho_bytes === 'number' &&
       Number.isFinite(input.arquivo_tamanho_bytes) &&
       input.arquivo_tamanho_bytes >= 0
-        ? Math.round(input.arquivo_tamanho_bytes)
+        ? Math.min(200_000_000, Math.round(input.arquivo_tamanho_bytes))
         : null,
     origem_carregamento: clampStr(input.origem_carregamento, 320),
     data_importacao: clampStr(input.data_importacao, 40),
@@ -674,8 +680,8 @@ export async function saveLicitacao(
     ).slice(0, 30),
     preenchido_por_ia: Boolean(input.preenchido_por_ia),
     observacoes: clampStr(input.observacoes, 2000),
-    updated_by_uid: actor.uid,
-    updated_by_nome: clampStr(actor.nome, 160) || actor.email,
+    updated_by_uid: actorUid,
+    updated_by_nome: actorNome,
     updated_at: serverTimestamp(),
   };
 
@@ -684,24 +690,31 @@ export async function saveLicitacao(
       await setDoc(doc(db, COLLECTION_PATH, docId), {
         id: docId,
         ...sharedPayload,
-        created_by_uid: actor.uid,
-        created_by_nome: clampStr(actor.nome, 160) || actor.email,
+        created_by_uid: actorUid,
+        created_by_nome: actorNome,
         created_at: serverTimestamp(),
       });
     } else {
       await updateDoc(doc(db, COLLECTION_PATH, docId), sharedPayload);
     }
-
-    if (newPdfChunks) {
-      if (!isNew) {
-        await deleteResumoPdfParts(docId);
-      }
-      await writeResumoPdfParts(docId, newPdfChunks, actor.uid);
-    } else if (input.remove_resumo_pdf && !isNew) {
-      await deleteResumoPdfParts(docId);
-    }
   } catch (err) {
     handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, docPath);
+  }
+
+  if (newPdfChunks || (input.remove_resumo_pdf && !isNew)) {
+    const partsPath = `${docPath}/${RESUMO_PARTES_SUBCOLLECTION}`;
+    try {
+      if (newPdfChunks) {
+        if (!isNew) {
+          await deleteResumoPdfParts(docId);
+        }
+        await writeResumoPdfParts(docId, newPdfChunks, actorUid);
+      } else if (input.remove_resumo_pdf && !isNew) {
+        await deleteResumoPdfParts(docId);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, partsPath);
+    }
   }
 
   void recordAuditEvent({
@@ -729,8 +742,8 @@ export async function saveLicitacao(
   return {
     id: docId,
     ...sharedPayload,
-    created_by_uid: actor.uid,
-    created_by_nome: clampStr(actor.nome, 160) || actor.email,
+    created_by_uid: actorUid,
+    created_by_nome: actorNome,
     created_at: nowIso,
     updated_at: nowIso,
   };
@@ -890,7 +903,9 @@ export async function publishLicitacaoShareLink(
     updated_at: serverTimestamp(),
   };
 
-  let createdByUid = actor.uid;
+  const actorUid = auth.currentUser?.uid || actor.uid;
+  const actorNome = clampStr(actor.nome, 160) || clampStr(actor.email, 160) || 'Operador';
+  let createdByUid = actorUid;
   try {
     let existsAlready = false;
     if (existingToken) {
@@ -911,11 +926,11 @@ export async function publishLicitacaoShareLink(
         token,
         licitacao_id: record.id,
         ...shareDataBase,
-        created_by_uid: actor.uid,
+        created_by_uid: actorUid,
       });
     }
 
-    // Sincroniza partes do PDF público conforme permissão selecionada
+    // Sincroniza partes do PDF público sequencialmente (evita limite de 10 exists() e 10 MiB por batch)
     await deleteSharedResumoPdfParts(token);
     if (permitir_download_pdf) {
       const srcSnap = await getDocs(
@@ -926,29 +941,26 @@ export async function publishLicitacaoShareLink(
           limit(25)
         )
       );
-      if (!srcSnap.empty) {
-        const batch = writeBatch(db);
-        srcSnap.docs.forEach((d, idx) => {
-          const data = d.data() as { ordem?: unknown; conteudo?: unknown };
-          const ordem =
-            typeof data.ordem === 'number' && Number.isFinite(data.ordem) ? data.ordem : idx + 1;
-          const partId = `parte_${String(ordem).padStart(2, '0')}`;
-          const destRef = doc(
-            db,
-            SHARED_COLLECTION_PATH,
-            token,
-            RESUMO_PARTES_SUBCOLLECTION,
-            partId
-          );
-          batch.set(destRef, {
-            id: partId,
-            ordem,
-            conteudo: String(data.conteudo || ''),
-            createdBy: actor.uid,
-            createdAt: serverTimestamp(),
-          });
+      for (let idx = 0; idx < srcSnap.docs.length; idx += 1) {
+        const d = srcSnap.docs[idx];
+        const data = d.data() as { ordem?: unknown; conteudo?: unknown };
+        const ordem =
+          typeof data.ordem === 'number' && Number.isFinite(data.ordem) ? Math.round(data.ordem) : idx + 1;
+        const partId = `parte_${String(ordem).padStart(2, '0')}`;
+        const destRef = doc(
+          db,
+          SHARED_COLLECTION_PATH,
+          token,
+          RESUMO_PARTES_SUBCOLLECTION,
+          partId
+        );
+        await setDoc(destRef, {
+          id: partId,
+          ordem,
+          conteudo: String(data.conteudo || ''),
+          createdBy: actorUid,
+          createdAt: serverTimestamp(),
         });
-        await batch.commit();
       }
     }
 
@@ -960,8 +972,8 @@ export async function publishLicitacaoShareLink(
       share_destinatario: destinatario_nome,
       share_updated_at: nowIso,
       whatsapp_contato: whatsappClean,
-      updated_by_uid: actor.uid,
-      updated_by_nome: clampStr(actor.nome, 160) || actor.email,
+      updated_by_uid: actorUid,
+      updated_by_nome: actorNome,
       updated_at: serverTimestamp(),
     });
   } catch (err) {
@@ -1015,6 +1027,8 @@ export async function revokeLicitacaoShareLink(
   record: LicitacaoRecord,
   actor: PortalUser
 ): Promise<void> {
+  const actorUid = auth.currentUser?.uid || actor.uid;
+  const actorNome = clampStr(actor.nome, 160) || clampStr(actor.email, 160) || 'Operador';
   const token = record.share_token?.trim();
   const nowIso = new Date().toISOString();
   try {
@@ -1026,8 +1040,8 @@ export async function revokeLicitacaoShareLink(
       share_ativo: false,
       share_permitir_pdf: false,
       share_updated_at: nowIso,
-      updated_by_uid: actor.uid,
-      updated_by_nome: clampStr(actor.nome, 160) || actor.email,
+      updated_by_uid: actorUid,
+      updated_by_nome: actorNome,
       updated_at: serverTimestamp(),
     });
   } catch (err) {
