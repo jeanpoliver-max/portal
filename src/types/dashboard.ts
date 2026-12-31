@@ -771,6 +771,13 @@ export interface LicitacaoAiExtractionResult {
   resumo: string;
 }
 
+export interface LicitacaoDocumentoLink {
+  id: string;
+  tipo: string;
+  titulo: string;
+  url: string;
+}
+
 export interface LicitacaoRecord {
   id: string;
   numero_edital: string;
@@ -788,6 +795,11 @@ export interface LicitacaoRecord {
   data_importacao: string; // ISO ou ""
   link_drive: string;
   caminho_drive: string;
+  documentos_links?: LicitacaoDocumentoLink[];
+  resumo_pdf_nome?: string;
+  resumo_pdf_tipo?: string;
+  resumo_pdf_tamanho?: number | null;
+  resumo_pdf_partes?: number | null;
   unidade_id: string;
   unidade_nome: string;
   participantes_ids?: string[];

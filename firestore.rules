@@ -146,6 +146,23 @@ service cloud.firestore {
         && data.data_importacao is string && data.data_importacao.size() <= 40
         && data.link_drive is string && data.link_drive.size() <= 1000 && data.link_drive.matches('^(https?://.*)?$')
         && data.caminho_drive is string && data.caminho_drive.size() <= 500
+        && (!('documentos_links' in data) || (
+          data.documentos_links is list
+          && data.documentos_links.size() <= 15
+          && (data.documentos_links.size() == 0 || (
+            data.documentos_links[0] is map
+            && data.documentos_links[0].keys().hasAll(['id', 'tipo', 'titulo', 'url'])
+            && data.documentos_links[0].keys().hasOnly(['id', 'tipo', 'titulo', 'url'])
+            && isValidId(data.documentos_links[0].id)
+            && data.documentos_links[0].tipo is string && data.documentos_links[0].tipo.size() <= 80
+            && data.documentos_links[0].titulo is string && data.documentos_links[0].titulo.size() >= 1 && data.documentos_links[0].titulo.size() <= 200
+            && data.documentos_links[0].url is string && data.documentos_links[0].url.size() >= 8 && data.documentos_links[0].url.size() <= 1000 && data.documentos_links[0].url.matches('^https?://.*$')
+          ))
+        ))
+        && (!('resumo_pdf_nome' in data) || (data.resumo_pdf_nome is string && data.resumo_pdf_nome.size() <= 255))
+        && (!('resumo_pdf_tipo' in data) || (data.resumo_pdf_tipo is string && data.resumo_pdf_tipo.size() <= 120))
+        && (!('resumo_pdf_tamanho' in data) || data.resumo_pdf_tamanho == null || (data.resumo_pdf_tamanho is int && data.resumo_pdf_tamanho >= 0 && data.resumo_pdf_tamanho <= 5242880))
+        && (!('resumo_pdf_partes' in data) || data.resumo_pdf_partes == null || (data.resumo_pdf_partes is int && data.resumo_pdf_partes >= 0 && data.resumo_pdf_partes <= 20))
         && data.unidade_id is string && data.unidade_id.size() <= 128
         && data.unidade_nome is string && data.unidade_nome.size() <= 200
         && (!('participantes_ids' in data) || (data.participantes_ids is list && data.participantes_ids.size() <= 30 && (data.participantes_ids.size() == 0 || isValidId(data.participantes_ids[0]))))
@@ -158,6 +175,14 @@ service cloud.firestore {
         && isValidId(data.updated_by_uid)
         && data.updated_by_nome is string && data.updated_by_nome.size() >= 1 && data.updated_by_nome.size() <= 160
         && data.updated_at is timestamp;
+    }
+
+    function isValidLicitacaoPdfPart(data, docId) {
+      return isValidId(data.id) && data.id == docId
+        && data.ordem is int && data.ordem >= 1 && data.ordem <= 20
+        && data.conteudo is string && data.conteudo.size() >= 1 && data.conteudo.size() <= 700000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
     }
 
     function hasInstitutionAccess(instId) {
@@ -2078,8 +2103,9 @@ service cloud.firestore {
           'id', 'numero_edital', 'orgao', 'estado', 'municipio', 'modalidade',
           'data_sessao', 'valor_estimado', 'resumo', 'status_analise',
           'arquivo_origem', 'arquivo_tamanho_bytes', 'origem_carregamento',
-          'data_importacao', 'link_drive', 'caminho_drive', 'unidade_id',
-          'unidade_nome', 'participantes_ids', 'participantes_nomes',
+          'data_importacao', 'link_drive', 'caminho_drive', 'documentos_links',
+          'resumo_pdf_nome', 'resumo_pdf_tipo', 'resumo_pdf_tamanho', 'resumo_pdf_partes',
+          'unidade_id', 'unidade_nome', 'participantes_ids', 'participantes_nomes',
           'preenchido_por_ia', 'observacoes',
           'created_by_uid', 'created_by_nome', 'created_at',
           'updated_by_uid', 'updated_by_nome', 'updated_at'
@@ -2097,8 +2123,9 @@ service cloud.firestore {
           'numero_edital', 'orgao', 'estado', 'municipio', 'modalidade',
           'data_sessao', 'valor_estimado', 'resumo', 'status_analise',
           'arquivo_origem', 'arquivo_tamanho_bytes', 'origem_carregamento',
-          'data_importacao', 'link_drive', 'caminho_drive', 'unidade_id',
-          'unidade_nome', 'participantes_ids', 'participantes_nomes',
+          'data_importacao', 'link_drive', 'caminho_drive', 'documentos_links',
+          'resumo_pdf_nome', 'resumo_pdf_tipo', 'resumo_pdf_tamanho', 'resumo_pdf_partes',
+          'unidade_id', 'unidade_nome', 'participantes_ids', 'participantes_nomes',
           'preenchido_por_ia', 'observacoes',
           'updated_by_uid', 'updated_by_nome', 'updated_at'
         ])
@@ -2110,6 +2137,25 @@ service cloud.firestore {
         && incoming().updated_at == request.time;
       allow delete: if isValidId(licitacaoId)
         && (isMasterAdmin() || (canAccessLicitacoes() && existing().created_by_uid == request.auth.uid));
+
+      match /resumo_partes/{parteId} {
+        allow get: if isValidId(licitacaoId) && isValidId(parteId)
+          && canAccessLicitacoes()
+          && exists(/databases/$(database)/documents/licitacoes/$(licitacaoId));
+        allow list: if isValidId(licitacaoId)
+          && (isMasterAdmin() || (canAccessLicitacoes() && existing().ordem >= 1))
+          && exists(/databases/$(database)/documents/licitacoes/$(licitacaoId));
+        allow create, update: if isValidId(licitacaoId) && isValidId(parteId)
+          && incoming().keys().hasAll(['id', 'ordem', 'conteudo', 'createdBy', 'createdAt'])
+          && incoming().keys().hasOnly(['id', 'ordem', 'conteudo', 'createdBy', 'createdAt'])
+          && isValidLicitacaoPdfPart(incoming(), parteId)
+          && canAccessLicitacoes()
+          && exists(/databases/$(database)/documents/licitacoes/$(licitacaoId))
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow delete: if isValidId(licitacaoId) && isValidId(parteId)
+          && canAccessLicitacoes();
+      }
     }
   }
 }

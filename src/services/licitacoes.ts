@@ -10,6 +10,8 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   OperationType,
@@ -19,6 +21,7 @@ import {
 } from '../firebase';
 import {
   LicitacaoAiExtractionResult,
+  LicitacaoDocumentoLink,
   LicitacaoModalidade,
   LicitacaoRecord,
   LicitacaoStatusAnalise,
@@ -52,8 +55,89 @@ export const ESTADOS_BR = [
 ] as const;
 
 export const MAX_EDITAL_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
+export const MAX_RESUMO_PDF_BYTES = 5 * 1024 * 1024; // 5 MB (PDF de resumo 1-2 páginas)
+const RESUMO_PDF_CHUNK_CHARS = 550_000;
+
+export const LICITACAO_DOCUMENTO_TIPOS = [
+  'Edital Principal',
+  'Termo de Referência',
+  'Planilha / Orçamento',
+  'Minuta de Contrato',
+  'Retificação / Errata',
+  'Esclarecimento / Impugnação',
+  'Anexo / Outro',
+] as const;
 
 const COLLECTION_PATH = 'licitacoes';
+const RESUMO_PARTES_SUBCOLLECTION = 'resumo_partes';
+
+export function validateResumoPdfFile(file: File): string | null {
+  if (!file || file.size <= 0) {
+    return 'O arquivo PDF de resumo está vazio.';
+  }
+  const isPdf =
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (!isPdf) {
+    return 'Envie o documento de resumo no formato PDF (.pdf).';
+  }
+  if (file.size > MAX_RESUMO_PDF_BYTES) {
+    return 'O PDF de resumo excede o limite de 5 MB. Salve o edital completo no Google Drive e anexe aqui apenas o resumo de 1 a 2 páginas.';
+  }
+  return null;
+}
+
+function sanitizePdfFileName(raw: string): string {
+  const cleaned = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9._\-\s]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+  if (!cleaned) return 'resumo_licitacao.pdf';
+  return cleaned.toLowerCase().endsWith('.pdf') ? cleaned : `${cleaned}.pdf`;
+}
+
+function readFileAsBase64Pure(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Não foi possível ler o arquivo PDF de resumo.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function base64ToPdfBlob(base64: string, mimeType = 'application/pdf'): Blob {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType || 'application/pdf' });
+}
+
+function sanitizeDocumentosLinks(raw: unknown): LicitacaoDocumentoLink[] {
+  if (!Array.isArray(raw)) return [];
+  const result: LicitacaoDocumentoLink[] = [];
+  for (let i = 0; i < raw.length && result.length < 15; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const url = normalizeSafeUrl(String(obj.url || ''));
+    const titulo = clampStr(String(obj.titulo || ''), 200);
+    if (!url || !titulo) continue;
+    const rawId = clampStr(String(obj.id || ''), 128).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const id = rawId || `doc_${Date.now().toString(36)}_${i + 1}`;
+    const tipo = clampStr(String(obj.tipo || 'Anexo / Outro'), 80) || 'Anexo / Outro';
+    result.push({ id, tipo, titulo, url });
+  }
+  return result;
+}
 
 function tsToIso(val: unknown): string {
   if (!val) return '';
@@ -139,6 +223,17 @@ function mapDocToLicitacao(id: string, raw: Record<string, unknown>): LicitacaoR
     data_importacao: String(raw.data_importacao || ''),
     link_drive: String(raw.link_drive || ''),
     caminho_drive: String(raw.caminho_drive || ''),
+    documentos_links: sanitizeDocumentosLinks(raw.documentos_links),
+    resumo_pdf_nome: String(raw.resumo_pdf_nome || ''),
+    resumo_pdf_tipo: String(raw.resumo_pdf_tipo || ''),
+    resumo_pdf_tamanho:
+      typeof raw.resumo_pdf_tamanho === 'number' && Number.isFinite(raw.resumo_pdf_tamanho)
+        ? raw.resumo_pdf_tamanho
+        : null,
+    resumo_pdf_partes:
+      typeof raw.resumo_pdf_partes === 'number' && Number.isFinite(raw.resumo_pdf_partes)
+        ? raw.resumo_pdf_partes
+        : null,
     unidade_id: String(raw.unidade_id || ''),
     unidade_nome: String(raw.unidade_nome || ''),
     participantes_ids: Array.isArray(raw.participantes_ids)
@@ -189,12 +284,48 @@ export interface SaveLicitacaoInput {
   data_importacao: string;
   link_drive: string;
   caminho_drive: string;
+  documentos_links?: LicitacaoDocumentoLink[];
+  resumo_pdf_nome?: string;
+  resumo_pdf_tipo?: string;
+  resumo_pdf_tamanho?: number | null;
+  resumo_pdf_partes?: number | null;
+  resumo_pdf_file?: File | null;
+  remove_resumo_pdf?: boolean;
   unidade_id?: string;
   unidade_nome?: string;
   participantes_ids?: string[];
   participantes_nomes?: string[];
   preenchido_por_ia: boolean;
   observacoes?: string;
+}
+
+async function deleteResumoPdfParts(docId: string): Promise<void> {
+  const partsCol = collection(db, COLLECTION_PATH, docId, RESUMO_PARTES_SUBCOLLECTION);
+  const snap = await getDocs(query(partsCol, where('ordem', '>=', 1), limit(30)));
+  if (snap.empty) return;
+  const batch = writeBatch(db);
+  snap.docs.forEach((d) => batch.delete(d.ref));
+  await batch.commit();
+}
+
+async function writeResumoPdfParts(
+  docId: string,
+  chunks: string[],
+  actorUid: string
+): Promise<void> {
+  const batch = writeBatch(db);
+  chunks.forEach((conteudo, idx) => {
+    const partId = `parte_${String(idx + 1).padStart(2, '0')}`;
+    const partRef = doc(db, COLLECTION_PATH, docId, RESUMO_PARTES_SUBCOLLECTION, partId);
+    batch.set(partRef, {
+      id: partId,
+      ordem: idx + 1,
+      conteudo,
+      createdBy: actorUid,
+      createdAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
 }
 
 export async function saveLicitacao(
@@ -211,6 +342,43 @@ export async function saveLicitacao(
   const orgao = clampStr(input.orgao, 240);
   if (!numero_edital && !orgao) {
     throw new Error('Informe ao menos o Número do Edital ou o Órgão contratante antes de salvar.');
+  }
+
+  // Prepara chunks do PDF de resumo (se novo arquivo foi selecionado)
+  let newPdfChunks: string[] | null = null;
+  let resumo_pdf_nome = input.remove_resumo_pdf ? '' : clampStr(input.resumo_pdf_nome, 255);
+  let resumo_pdf_tipo = input.remove_resumo_pdf ? '' : clampStr(input.resumo_pdf_tipo, 120);
+  let resumo_pdf_tamanho: number | null = input.remove_resumo_pdf
+    ? null
+    : typeof input.resumo_pdf_tamanho === 'number' && Number.isFinite(input.resumo_pdf_tamanho)
+    ? Math.round(input.resumo_pdf_tamanho)
+    : null;
+  let resumo_pdf_partes: number | null = input.remove_resumo_pdf
+    ? null
+    : typeof input.resumo_pdf_partes === 'number' && Number.isFinite(input.resumo_pdf_partes)
+    ? Math.round(input.resumo_pdf_partes)
+    : null;
+
+  if (input.resumo_pdf_file) {
+    const fileErr = validateResumoPdfFile(input.resumo_pdf_file);
+    if (fileErr) {
+      throw new Error(fileErr);
+    }
+    const base64 = await readFileAsBase64Pure(input.resumo_pdf_file);
+    const chunks: string[] = [];
+    for (let offset = 0; offset < base64.length; offset += RESUMO_PDF_CHUNK_CHARS) {
+      chunks.push(base64.slice(offset, offset + RESUMO_PDF_CHUNK_CHARS));
+    }
+    if (chunks.length === 0 || chunks.length > 20) {
+      throw new Error(
+        'O PDF de resumo excedeu o limite suportado após codificação. Compacte o PDF para abaixo de 5 MB.'
+      );
+    }
+    newPdfChunks = chunks;
+    resumo_pdf_nome = sanitizePdfFileName(input.resumo_pdf_file.name);
+    resumo_pdf_tipo = 'application/pdf';
+    resumo_pdf_tamanho = Math.round(input.resumo_pdf_file.size);
+    resumo_pdf_partes = chunks.length;
   }
 
   const sharedPayload = {
@@ -238,6 +406,11 @@ export async function saveLicitacao(
     data_importacao: clampStr(input.data_importacao, 40),
     link_drive: normalizeSafeUrl(input.link_drive),
     caminho_drive: clampStr(input.caminho_drive, 500),
+    documentos_links: sanitizeDocumentosLinks(input.documentos_links),
+    resumo_pdf_nome,
+    resumo_pdf_tipo,
+    resumo_pdf_tamanho,
+    resumo_pdf_partes,
     unidade_id: clampStr(input.unidade_id, 128),
     unidade_nome: clampStr(input.unidade_nome, 200),
     participantes_ids: Array.from(
@@ -273,27 +446,37 @@ export async function saveLicitacao(
     } else {
       await updateDoc(doc(db, COLLECTION_PATH, docId), sharedPayload);
     }
+
+    if (newPdfChunks) {
+      if (!isNew) {
+        await deleteResumoPdfParts(docId);
+      }
+      await writeResumoPdfParts(docId, newPdfChunks, actor.uid);
+    } else if (input.remove_resumo_pdf && !isNew) {
+      await deleteResumoPdfParts(docId);
+    }
   } catch (err) {
     handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, docPath);
   }
 
   void recordAuditEvent({
     actor,
-    event_type: isNew ? 'RECORD_CREATED' : 'RECORD_UPDATED',
+    event_type: newPdfChunks ? 'FILE_UPLOAD' : isNew ? 'RECORD_CREATED' : 'RECORD_UPDATED',
     target_project_or_unit: sharedPayload.unidade_id || 'portal-licitacoes',
     target_entity: 'licitacoes',
     target_id: docId,
     action_summary: `${isNew ? 'Cadastrada' : 'Atualizada'} licitação ${
       sharedPayload.numero_edital || sharedPayload.orgao
     } (${sharedPayload.status_analise})${
-      sharedPayload.preenchido_por_ia ? ' · Importada com IA' : ''
-    }.`,
+      newPdfChunks ? ` · PDF de resumo anexado (${resumo_pdf_nome})` : ''
+    }${sharedPayload.preenchido_por_ia ? ' · Importada com IA' : ''}.`,
     route: '/admin/licitacoes',
     metadata: {
       modalidade: sharedPayload.modalidade,
       estado: sharedPayload.estado || null,
       status_analise: sharedPayload.status_analise,
       preenchido_por_ia: sharedPayload.preenchido_por_ia,
+      has_resumo_pdf: Boolean(resumo_pdf_nome),
     },
   });
 
@@ -308,12 +491,73 @@ export async function saveLicitacao(
   };
 }
 
+export async function fetchLicitacaoResumoPdfBlob(record: LicitacaoRecord): Promise<Blob> {
+  const partsPath = `${COLLECTION_PATH}/${record.id}/${RESUMO_PARTES_SUBCOLLECTION}`;
+  try {
+    const q = query(
+      collection(db, COLLECTION_PATH, record.id, RESUMO_PARTES_SUBCOLLECTION),
+      where('ordem', '>=', 1),
+      orderBy('ordem', 'asc'),
+      limit(25)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) {
+      throw new Error('O PDF de resumo não foi encontrado para esta licitação.');
+    }
+    const base64 = snap.docs
+      .map((d) => String((d.data() as { conteudo?: unknown }).conteudo || ''))
+      .join('');
+    if (!base64) {
+      throw new Error('O arquivo PDF de resumo está corrompido ou vazio.');
+    }
+    return base64ToPdfBlob(base64, record.resumo_pdf_tipo || 'application/pdf');
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('O ')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.LIST, partsPath);
+  }
+}
+
+export async function downloadLicitacaoResumoPdf(
+  record: LicitacaoRecord,
+  actor: PortalUser
+): Promise<void> {
+  const blob = await fetchLicitacaoResumoPdfBlob(record);
+  const fileName = sanitizePdfFileName(
+    record.resumo_pdf_nome || `Resumo_${record.numero_edital || record.id}.pdf`
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+
+  void recordAuditEvent({
+    actor,
+    event_type: 'FILE_DOWNLOAD',
+    target_project_or_unit: record.unidade_id || 'portal-licitacoes',
+    target_entity: 'licitacoes',
+    target_id: record.id,
+    action_summary: `Download do PDF de resumo (${fileName}) da licitação ${
+      record.numero_edital || record.orgao
+    }.`,
+    route: '/admin/licitacoes',
+  });
+}
+
 export async function deleteLicitacao(
   record: LicitacaoRecord,
   actor: PortalUser
 ): Promise<void> {
   const docPath = `${COLLECTION_PATH}/${record.id}`;
   try {
+    if (record.resumo_pdf_nome || (record.resumo_pdf_partes && record.resumo_pdf_partes > 0)) {
+      await deleteResumoPdfParts(record.id);
+    }
     await deleteDoc(doc(db, COLLECTION_PATH, record.id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, docPath);

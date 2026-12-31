@@ -1074,6 +1074,11 @@
         "data_importacao": { "type": "string", "maxLength": 40 },
         "link_drive": { "type": "string", "maxLength": 1000, "pattern": "^(https?://.*)?$" },
         "caminho_drive": { "type": "string", "maxLength": 500 },
+        "documentos_links": { "type": "array", "description": "Lista de documentos/links do Drive do processo (máx. 15)." },
+        "resumo_pdf_nome": { "type": "string", "maxLength": 255 },
+        "resumo_pdf_tipo": { "type": "string", "maxLength": 120 },
+        "resumo_pdf_tamanho": { "type": "integer" },
+        "resumo_pdf_partes": { "type": "integer" },
         "unidade_id": { "type": "string", "maxLength": 128 },
         "unidade_nome": { "type": "string", "maxLength": 200 },
         "participantes_ids": { "type": "array", "description": "IDs das instituições e parceiros participantes (máx. 30)." },
@@ -1088,6 +1093,19 @@
         "updated_at": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "numero_edital", "orgao", "estado", "municipio", "modalidade", "data_sessao", "valor_estimado", "resumo", "status_analise", "arquivo_origem", "arquivo_tamanho_bytes", "origem_carregamento", "data_importacao", "link_drive", "caminho_drive", "unidade_id", "unidade_nome", "preenchido_por_ia", "observacoes", "created_by_uid", "created_by_nome", "created_at", "updated_by_uid", "updated_by_nome", "updated_at"]
+    },
+    "LicitacaoResumoPdfParte": {
+      "title": "LicitacaoResumoPdfParte",
+      "description": "Parte Base64 do documento PDF de resumo da licitação (1-2 páginas, até 5 MB).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ordem": { "type": "integer" },
+        "conteudo": { "type": "string", "minLength": 1, "maxLength": 700000 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ordem", "conteudo", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -1189,7 +1207,11 @@
     },
     "/licitacoes/{licitacaoId}": {
       "schema": { "$ref": "#/entities/Licitacao" },
-      "description": "Registros de editais e licitações acompanhados na área administrativa, com rastreio de importação por IA e link/caminho no Google Drive."
+      "description": "Registros de editais e licitações acompanhados na área administrativa, com rastreio de importação por IA, documentos do Drive e PDF de resumo."
+    },
+    "/licitacoes/{licitacaoId}/resumo_partes/{parteId}": {
+      "schema": { "$ref": "#/entities/LicitacaoResumoPdfParte" },
+      "description": "Fragmentos Base64 do PDF de resumo da licitação (1-2 páginas, até 5 MB), restritos a gestores e usuários com permissão."
     }
   }
 }

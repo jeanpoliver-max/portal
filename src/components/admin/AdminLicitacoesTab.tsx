@@ -6,32 +6,42 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   FolderOpen,
   Gavel,
   Handshake,
   HardDrive,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
   ESTADOS_BR,
+  LICITACAO_DOCUMENTO_TIPOS,
   LICITACAO_MODALIDADES,
   LICITACAO_STATUS_ANALISE,
+  MAX_RESUMO_PDF_BYTES,
   deleteLicitacao,
+  downloadLicitacaoResumoPdf,
+  fetchLicitacaoResumoPdfBlob,
   listLicitacoes,
   saveLicitacao,
+  validateResumoPdfFile,
 } from '../../services/licitacoes';
 import {
   DashboardUnitDatabase,
   Institution,
+  LicitacaoDocumentoLink,
   LicitacaoModalidade,
   LicitacaoRecord,
   LicitacaoStatusAnalise,
@@ -140,14 +150,31 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [participantesSearch, setParticipantesSearch] = useState('');
   const [observacoes, setObservacoes] = useState('');
 
-  // Campos de rastreio
+  // Campos de rastreio e documentos
   const [arquivoOrigem, setArquivoOrigem] = useState('');
   const [arquivoTamanhoBytes, setArquivoTamanhoBytes] = useState<number | null>(null);
   const [origemCarregamento, setOrigemCarregamento] = useState('');
   const [dataImportacao, setDataImportacao] = useState('');
   const [linkDrive, setLinkDrive] = useState('');
   const [caminhoDrive, setCaminhoDrive] = useState('');
+  const [documentosLinks, setDocumentosLinks] = useState<LicitacaoDocumentoLink[]>([]);
+  const [newDocTipo, setNewDocTipo] = useState<string>(LICITACAO_DOCUMENTO_TIPOS[0]);
+  const [newDocTitulo, setNewDocTitulo] = useState('');
+  const [newDocUrl, setNewDocUrl] = useState('');
+  const [resumoPdfFile, setResumoPdfFile] = useState<File | null>(null);
+  const [existingResumoPdfNome, setExistingResumoPdfNome] = useState('');
+  const [existingResumoPdfTipo, setExistingResumoPdfTipo] = useState('');
+  const [existingResumoPdfTamanho, setExistingResumoPdfTamanho] = useState<number | null>(null);
+  const [existingResumoPdfPartes, setExistingResumoPdfPartes] = useState<number | null>(null);
+  const [removeResumoPdf, setRemoveResumoPdf] = useState(false);
   const [preenchidoPorIa, setPreenchidoPorIa] = useState(false);
+
+  // Visualizador em tela do PDF de resumo
+  const [pdfActionLoadingId, setPdfActionLoadingId] = useState<string | null>(null);
+  const [pdfPreviewState, setPdfPreviewState] = useState<{
+    record: LicitacaoRecord;
+    blobUrl: string;
+  } | null>(null);
 
   // Filtros da listagem
   const [searchQuery, setSearchQuery] = useState('');
@@ -159,6 +186,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const participantesPickerRef = useRef<HTMLDivElement | null>(null);
+  const resumoPdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const sortedInstitutions = useMemo(
     () => [...institutions].sort((a, b) => a.nome_fantasia.localeCompare(b.nome_fantasia, 'pt-BR')),
@@ -232,9 +260,113 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setDataImportacao('');
     setLinkDrive('');
     setCaminhoDrive('');
+    setDocumentosLinks([]);
+    setNewDocTipo(LICITACAO_DOCUMENTO_TIPOS[0]);
+    setNewDocTitulo('');
+    setNewDocUrl('');
+    setResumoPdfFile(null);
+    setExistingResumoPdfNome('');
+    setExistingResumoPdfTipo('');
+    setExistingResumoPdfTamanho(null);
+    setExistingResumoPdfPartes(null);
+    setRemoveResumoPdf(false);
     setPreenchidoPorIa(false);
     setAiReviewNotice(false);
     setImportReviewDetail('');
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreviewState?.blobUrl) {
+        URL.revokeObjectURL(pdfPreviewState.blobUrl);
+      }
+    };
+  }, [pdfPreviewState]);
+
+  const closePdfPreview = () => {
+    if (pdfPreviewState?.blobUrl) {
+      URL.revokeObjectURL(pdfPreviewState.blobUrl);
+    }
+    setPdfPreviewState(null);
+  };
+
+  const handleOpenPdfPreview = async (rec: LicitacaoRecord) => {
+    setPdfActionLoadingId(rec.id);
+    try {
+      const blob = await fetchLicitacaoResumoPdfBlob(rec);
+      const blobUrl = URL.createObjectURL(blob);
+      setPdfPreviewState((prev) => {
+        if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+        return { record: rec, blobUrl };
+      });
+    } catch (err) {
+      console.error('Erro ao abrir PDF de resumo:', err);
+      onNotify(
+        err instanceof Error ? err.message : 'Não foi possível carregar o PDF de resumo.'
+      );
+    } finally {
+      setPdfActionLoadingId(null);
+    }
+  };
+
+  const handleDownloadPdfResumo = async (rec: LicitacaoRecord) => {
+    setPdfActionLoadingId(rec.id);
+    try {
+      await downloadLicitacaoResumoPdf(rec, portalUser);
+      onNotify(`Download iniciado: ${rec.resumo_pdf_nome || 'resumo.pdf'}`);
+    } catch (err) {
+      console.error('Erro ao baixar PDF de resumo:', err);
+      onNotify(
+        err instanceof Error ? err.message : 'Não foi possível baixar o PDF de resumo.'
+      );
+    } finally {
+      setPdfActionLoadingId(null);
+    }
+  };
+
+  const handleSelectResumoPdf = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (!file) return;
+    const validationErr = validateResumoPdfFile(file);
+    if (validationErr) {
+      onNotify(validationErr);
+      return;
+    }
+    setResumoPdfFile(file);
+    setRemoveResumoPdf(false);
+  };
+
+  const handleAddDocumentoLink = () => {
+    const titulo = newDocTitulo.trim();
+    const url = newDocUrl.trim();
+    if (!titulo) {
+      onNotify('Informe o título/descrição do documento (ex.: Anexo I - Termo de Referência).');
+      return;
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      onNotify('Informe um link válido começando com https:// (ex.: link do Google Drive).');
+      return;
+    }
+    if (documentosLinks.length >= 15) {
+      onNotify('Limite máximo de 15 documentos vinculados por licitação.');
+      return;
+    }
+    setDocumentosLinks((prev) => [
+      ...prev,
+      {
+        id: `doc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        tipo: newDocTipo,
+        titulo,
+        url,
+      },
+    ]);
+    setNewDocTitulo('');
+    setNewDocUrl('');
+  };
+
+  const handleRemoveDocumentoLink = (docId: string) => {
+    setDocumentosLinks((prev) => prev.filter((item) => item.id !== docId));
   };
 
   const toggleParticipante = (entityId: string) => {
@@ -280,6 +412,13 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setDataImportacao(payload.data_importacao);
     setLinkDrive(payload.link_drive);
     setCaminhoDrive(payload.caminho_drive);
+    setDocumentosLinks([]);
+    setResumoPdfFile(null);
+    setExistingResumoPdfNome('');
+    setExistingResumoPdfTipo('');
+    setExistingResumoPdfTamanho(null);
+    setExistingResumoPdfPartes(null);
+    setRemoveResumoPdf(false);
     setPreenchidoPorIa(payload.sourceMethod === 'ia_json');
     setAiReviewNotice(true);
     setImportReviewDetail(payload.detailNote || '');
@@ -323,6 +462,16 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setDataImportacao(rec.data_importacao || '');
     setLinkDrive(rec.link_drive || '');
     setCaminhoDrive(rec.caminho_drive || '');
+    setDocumentosLinks(rec.documentos_links || []);
+    setNewDocTipo(LICITACAO_DOCUMENTO_TIPOS[0]);
+    setNewDocTitulo('');
+    setNewDocUrl('');
+    setResumoPdfFile(null);
+    setExistingResumoPdfNome(rec.resumo_pdf_nome || '');
+    setExistingResumoPdfTipo(rec.resumo_pdf_tipo || '');
+    setExistingResumoPdfTamanho(rec.resumo_pdf_tamanho ?? null);
+    setExistingResumoPdfPartes(rec.resumo_pdf_partes ?? null);
+    setRemoveResumoPdf(false);
     setPreenchidoPorIa(rec.preenchido_por_ia);
     setAiReviewNotice(false);
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -372,6 +521,13 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           data_importacao: dataImportacao.trim(),
           link_drive: trimmedLink,
           caminho_drive: caminhoDrive.trim(),
+          documentos_links: documentosLinks,
+          resumo_pdf_nome: existingResumoPdfNome,
+          resumo_pdf_tipo: existingResumoPdfTipo,
+          resumo_pdf_tamanho: existingResumoPdfTamanho,
+          resumo_pdf_partes: existingResumoPdfPartes,
+          resumo_pdf_file: resumoPdfFile,
+          remove_resumo_pdf: removeResumoPdf,
           unidade_id: matchedUnit?.id || '',
           unidade_nome: matchedUnit?.unidade.nome || '',
           participantes_ids: participantesIds,
@@ -1026,19 +1182,109 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           )}
         </div>
 
-        {/* Resumo Executivo */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-700">
-            Resumo Executivo (Objeto, Exigências de Habilitação / Atestados e Prazo / Local)
-          </label>
-          <textarea
-            rows={5}
-            value={resumo}
-            onChange={(e) => setResumo(e.target.value)}
-            maxLength={6000}
-            placeholder="(1) Objeto principal; (2) Principais exigências de habilitação e atestados técnicos; (3) Prazo ou local de execução..."
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed text-slate-900 focus:border-[#00609e] focus:outline-none"
-          />
+        {/* Resumo Executivo + PDF de Resumo (1-2 páginas) */}
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Resumo Executivo (Objeto, Exigências de Habilitação / Atestados e Prazo / Local)
+            </label>
+            <textarea
+              rows={5}
+              value={resumo}
+              onChange={(e) => setResumo(e.target.value)}
+              maxLength={6000}
+              placeholder="(1) Objeto principal; (2) Principais exigências de habilitação e atestados técnicos; (3) Prazo ou local de execução..."
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
+          </div>
+
+          {/* Upload do PDF de Resumo (1-2 páginas) */}
+          <div className="rounded-xl border border-[#00609e]/20 bg-[#f7fbfe] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 text-[#00609e]" />
+                <div>
+                  <h4 className="text-xs font-bold text-slate-800">
+                    Documento PDF de Resumo (1 a 2 páginas — opcional)
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Disponível para visualização em tela e download apenas para gestores Hêmera e usuários com permissão (até {formatFileSizeBR(MAX_RESUMO_PDF_BYTES)}).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => resumoPdfInputRef.current?.click()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00609e]/30 bg-white px-3 text-xs font-semibold text-[#00609e] hover:bg-sky-50 cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {resumoPdfFile || (existingResumoPdfNome && !removeResumoPdf)
+                  ? 'Trocar PDF de Resumo'
+                  : 'Anexar PDF de Resumo'}
+              </button>
+              <input
+                ref={resumoPdfInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                onChange={handleSelectResumoPdf}
+                className="hidden"
+              />
+            </div>
+
+            {resumoPdfFile ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-white px-3 py-2 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText className="h-4 w-4 shrink-0 text-[#00609e]" />
+                  <span className="truncate font-semibold text-slate-900">
+                    {resumoPdfFile.name}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-slate-500">
+                    ({formatFileSizeBR(resumoPdfFile.size)} · novo arquivo pronto para salvar)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setResumoPdfFile(null)}
+                  className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
+                >
+                  Remover
+                </button>
+              </div>
+            ) : existingResumoPdfNome && !removeResumoPdf ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span className="truncate font-semibold text-slate-900">
+                    {existingResumoPdfNome}
+                  </span>
+                  {existingResumoPdfTamanho ? (
+                    <span className="shrink-0 text-[11px] text-slate-500">
+                      ({formatFileSizeBR(existingResumoPdfTamanho)} · salvo na nuvem)
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRemoveResumoPdf(true)}
+                  className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
+                >
+                  Remover PDF ao salvar
+                </button>
+              </div>
+            ) : removeResumoPdf ? (
+              <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                <span>O PDF de resumo atual será removido ao salvar as alterações.</span>
+                <button
+                  type="button"
+                  onClick={() => setRemoveResumoPdf(false)}
+                  className="font-semibold underline cursor-pointer"
+                >
+                  Desfazer
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {/* Bloco de Rastreio, Origem do Carregamento e Google Drive */}
@@ -1046,7 +1292,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           <div className="flex items-center gap-2">
             <HardDrive className="h-4 w-4 text-[#00609e]" />
             <h4 className="text-xs font-bold text-slate-800">
-              Rastreio do Edital e Localização no Google Drive
+              Rastreio do Edital e Documentos no Google Drive
             </h4>
           </div>
 
@@ -1095,13 +1341,13 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">
-                Link do Google Drive (URL https://...)
+                Link Principal / Pasta da Licitação no Google Drive (URL https://...)
               </label>
               <input
                 type="url"
                 value={linkDrive}
                 onChange={(e) => setLinkDrive(e.target.value)}
-                placeholder="https://drive.google.com/file/d/..."
+                placeholder="https://drive.google.com/drive/folders/..."
                 maxLength={1000}
                 className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
               />
@@ -1120,6 +1366,94 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                 className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
               />
             </div>
+          </div>
+
+          {/* Lista de múltiplos documentos do processo (3 a 5+ arquivos no Drive) */}
+          <div className="border-t border-slate-200 pt-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Link2 className="h-3.5 w-3.5 text-[#00609e]" />
+                <span className="text-[11px] font-bold text-slate-700">
+                  Documentos do Processo no Drive (opcional — para processos com 3, 5 ou mais arquivos)
+                </span>
+              </div>
+              {documentosLinks.length > 0 && (
+                <span className="text-[11px] font-medium text-[#00609e]">
+                  {documentosLinks.length} {documentosLinks.length === 1 ? 'documento' : 'documentos'}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
+              <select
+                value={newDocTipo}
+                onChange={(e) => setNewDocTipo(e.target.value)}
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 md:col-span-3"
+              >
+                {LICITACAO_DOCUMENTO_TIPOS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={newDocTitulo}
+                onChange={(e) => setNewDocTitulo(e.target.value)}
+                placeholder="Título (ex.: Anexo I - Termo de Referência)"
+                maxLength={200}
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 md:col-span-4"
+              />
+              <input
+                type="url"
+                value={newDocUrl}
+                onChange={(e) => setNewDocUrl(e.target.value)}
+                placeholder="https://drive.google.com/file/d/..."
+                maxLength={1000}
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 md:col-span-3"
+              />
+              <button
+                type="button"
+                onClick={handleAddDocumentoLink}
+                className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-[#00609e]/30 bg-white px-2.5 text-xs font-semibold text-[#00609e] hover:bg-sky-50 cursor-pointer md:col-span-2"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Adicionar
+              </button>
+            </div>
+
+            {documentosLinks.length > 0 && (
+              <div className="space-y-1.5">
+                {documentosLinks.map((docItem) => (
+                  <div
+                    key={docItem.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                        {docItem.tipo}
+                      </span>
+                      <a
+                        href={docItem.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="truncate font-medium text-[#00609e] hover:underline"
+                      >
+                        {docItem.titulo}
+                      </a>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveDocumentoLink(docItem.id)}
+                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      aria-label={`Remover ${docItem.titulo}`}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1384,6 +1718,28 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                         </div>
                       )}
 
+                      {rec.documentos_links && rec.documentos_links.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Documentos ({rec.documentos_links.length}):
+                          </span>
+                          {rec.documentos_links.map((docLink) => (
+                            <a
+                              key={docLink.id}
+                              href={docLink.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#00609e] hover:border-[#00609e]/40 hover:bg-sky-50"
+                              title={`${docLink.tipo}: ${docLink.titulo}`}
+                            >
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                              <span className="text-slate-500">{docLink.tipo}:</span>
+                              <span>{docLink.titulo}</span>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
                       {(rec.origem_carregamento || rec.caminho_drive || rec.arquivo_origem) && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-500">
                           {rec.arquivo_origem && (
@@ -1410,6 +1766,33 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
 
                     {/* Ações do registro */}
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {rec.resumo_pdf_nome && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={pdfActionLoadingId === rec.id}
+                            onClick={() => void handleOpenPdfPreview(rec)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00609e]/30 bg-[#e6f2fb] px-2.5 text-xs font-semibold text-[#00609e] hover:bg-[#d5eaf8] disabled:opacity-50 cursor-pointer"
+                            title={`Visualizar PDF de resumo (${rec.resumo_pdf_nome})`}
+                          >
+                            {pdfActionLoadingId === rec.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
+                            PDF Resumo
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pdfActionLoadingId === rec.id}
+                            onClick={() => void handleDownloadPdfResumo(rec)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                            title={`Baixar PDF de resumo (${rec.resumo_pdf_nome})`}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                       {rec.link_drive && /^https?:\/\//i.test(rec.link_drive) && (
                         <a
                           href={rec.link_drive}
@@ -1500,12 +1883,67 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
         )}
       </div>
 
-      {/* Modal de Importação de Edital com IA */}
+      {/* Modal de Importação de Edital */}
       <ImportEditalAiModal
         open={aiModalOpen}
         onClose={() => setAiModalOpen(false)}
         onApplyExtraction={handleApplyAiExtraction}
       />
+
+      {/* Modal de Visualização em Tela do PDF de Resumo */}
+      {pdfPreviewState && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="licitacao-pdf-preview-title"
+        >
+          <div className="flex h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+              <div className="min-w-0">
+                <h3
+                  id="licitacao-pdf-preview-title"
+                  className="truncate font-display text-sm font-bold text-slate-900"
+                >
+                  {pdfPreviewState.record.resumo_pdf_nome || 'Resumo da Licitação (PDF)'}
+                </h3>
+                <p className="truncate text-[11px] text-slate-500">
+                  {pdfPreviewState.record.numero_edital || 'Edital'} ·{' '}
+                  {pdfPreviewState.record.orgao || 'Licitação'}
+                  {pdfPreviewState.record.resumo_pdf_tamanho
+                    ? ` · ${formatFileSizeBR(pdfPreviewState.record.resumo_pdf_tamanho)}`
+                    : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPdfResumo(pdfPreviewState.record)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#00609e] px-3 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Baixar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={closePdfPreview}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 cursor-pointer"
+                  aria-label="Fechar visualização do PDF"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-100">
+              <iframe
+                src={pdfPreviewState.blobUrl}
+                title={pdfPreviewState.record.resumo_pdf_nome || 'Visualização do PDF de Resumo'}
+                className="h-full w-full border-0"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

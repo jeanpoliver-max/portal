@@ -9,9 +9,9 @@ import {
 
 export const MAX_LOCAL_PDF_PAGES = 25;
 
-export const EDITAL_AI_PROMPT_TEMPLATE = `Atue como especialista em análise de editais de licitação pública brasileira (Lei 14.133/2021, Pregão Eletrônico, Concorrência, Dispensa e Chamamento Público / Credenciamento em Saúde).
+export const EDITAL_AI_PROMPT_TEMPLATE = `Atue como especialista em análise de editais de licitação pública brasileira (Lei 14.133/2021, Pregão Eletrônico, Concorrência, Dispensa, Credenciamento e Chamamento Público em Saúde).
 
-Leia o edital anexado (ou colado abaixo) e devolva EXCLUSIVAMENTE um bloco JSON válido com exatamente estas 8 chaves:
+Leia o(s) arquivo(s) do edital anexado(s) — caso haja múltiplos arquivos (Edital, Termo de Referência, Planilhas, Anexos ou Retificações), consolide tudo priorizando a retificação mais recente — e devolva EXCLUSIVAMENTE um bloco JSON válido com exatamente estas 8 chaves:
 
 \`\`\`json
 {
