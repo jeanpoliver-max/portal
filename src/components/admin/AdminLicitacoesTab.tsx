@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
+  CalendarCheck2,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -17,19 +18,23 @@ import {
   HardDrive,
   Link2,
   Loader2,
+  MessageCircle,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
+  Stethoscope,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_HEMERA_WHATSAPP_DISPLAY,
   ESTADOS_BR,
   LICITACAO_DOCUMENTO_TIPOS,
   LICITACAO_MODALIDADES,
   LICITACAO_STATUS_ANALISE,
+  LICITACAO_UNIDADES_VALOR,
   MAX_RESUMO_PDF_BYTES,
   deleteLicitacao,
   downloadLicitacaoResumoPdf,
@@ -42,6 +47,7 @@ import {
   DashboardUnitDatabase,
   Institution,
   LicitacaoDocumentoLink,
+  LicitacaoEspecialidadeValor,
   LicitacaoModalidade,
   LicitacaoRecord,
   LicitacaoStatusAnalise,
@@ -52,6 +58,7 @@ import {
   EditalImportCompletionPayload,
   ImportEditalAiModal,
 } from './ImportEditalAiModal';
+import { ShareLicitacaoModal } from './ShareLicitacaoModal';
 
 interface AdminLicitacoesTabProps {
   portalUser: PortalUser;
@@ -69,6 +76,10 @@ function formatDateTimeDisplay(val: string): string {
   const localMatch = val.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   if (localMatch) {
     return `${localMatch[3]}/${localMatch[2]}/${localMatch[1]} às ${localMatch[4]}:${localMatch[5]}`;
+  }
+  const dateOnlyMatch = val.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    return `${dateOnlyMatch[3]}/${dateOnlyMatch[2]}/${dateOnlyMatch[1]}`;
   }
   const d = new Date(val);
   if (Number.isNaN(d.getTime())) return val;
@@ -154,8 +165,17 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [municipio, setMunicipio] = useState('');
   const [modalidade, setModalidade] = useState<LicitacaoModalidade>('Pregão Eletrônico');
   const [dataSessao, setDataSessao] = useState('');
+  const [dataLimiteCredenciamento, setDataLimiteCredenciamento] = useState('');
+  const [whatsappContato, setWhatsappContato] = useState(DEFAULT_HEMERA_WHATSAPP_DISPLAY);
   const [valorEstimado, setValorEstimado] = useState('');
   const [resumo, setResumo] = useState('');
+  const [especialidadesValores, setEspecialidadesValores] = useState<
+    LicitacaoEspecialidadeValor[]
+  >([]);
+  const [newEspNome, setNewEspNome] = useState('');
+  const [newEspValor, setNewEspValor] = useState('');
+  const [newEspUnidade, setNewEspUnidade] = useState<string>(LICITACAO_UNIDADES_VALOR[0]);
+  const [newEspObs, setNewEspObs] = useState('');
   const [statusAnalise, setStatusAnalise] = useState<LicitacaoStatusAnalise>('Não Analisado');
   const [unidadeId, setUnidadeId] = useState('');
   const [participantesIds, setParticipantesIds] = useState<string[]>([]);
@@ -183,12 +203,13 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [removeResumoPdf, setRemoveResumoPdf] = useState(false);
   const [preenchidoPorIa, setPreenchidoPorIa] = useState(false);
 
-  // Visualizador em tela do PDF de resumo
+  // Visualizador em tela do PDF de resumo e Modal de Compartilhamento WhatsApp
   const [pdfActionLoadingId, setPdfActionLoadingId] = useState<string | null>(null);
   const [pdfPreviewState, setPdfPreviewState] = useState<{
     record: LicitacaoRecord;
     blobUrl: string;
   } | null>(null);
+  const [shareModalRecord, setShareModalRecord] = useState<LicitacaoRecord | null>(null);
 
   // Filtros da listagem
   const [searchQuery, setSearchQuery] = useState('');
@@ -259,8 +280,15 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setMunicipio('');
     setModalidade('Pregão Eletrônico');
     setDataSessao('');
+    setDataLimiteCredenciamento('');
+    setWhatsappContato(DEFAULT_HEMERA_WHATSAPP_DISPLAY);
     setValorEstimado('');
     setResumo('');
+    setEspecialidadesValores([]);
+    setNewEspNome('');
+    setNewEspValor('');
+    setNewEspUnidade(LICITACAO_UNIDADES_VALOR[0]);
+    setNewEspObs('');
     setStatusAnalise('Não Analisado');
     setUnidadeId('');
     setParticipantesIds([]);
@@ -383,6 +411,36 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setDocumentosLinks((prev) => prev.filter((item) => item.id !== docId));
   };
 
+  const handleAddEspecialidadeValor = () => {
+    const esp = newEspNome.trim();
+    if (!esp) {
+      onNotify('Informe o nome da especialidade (ex.: Clínica Médica, Pediatria, Ortopedia).');
+      return;
+    }
+    if (especialidadesValores.length >= 50) {
+      onNotify('Limite máximo de 50 especialidades por licitação.');
+      return;
+    }
+    const parsedValor = newEspValor.trim() ? parseValorEstimadoInput(newEspValor) : null;
+    setEspecialidadesValores((prev) => [
+      ...prev,
+      {
+        id: `esp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        especialidade: esp.slice(0, 160),
+        valor_hora: parsedValor,
+        unidade_valor: newEspUnidade,
+        observacao: newEspObs.trim().slice(0, 300),
+      },
+    ]);
+    setNewEspNome('');
+    setNewEspValor('');
+    setNewEspObs('');
+  };
+
+  const handleRemoveEspecialidadeValor = (espId: string) => {
+    setEspecialidadesValores((prev) => prev.filter((item) => item.id !== espId));
+  };
+
   const toggleParticipante = (entityId: string) => {
     setParticipantesIds((prev) => {
       if (prev.includes(entityId)) {
@@ -405,12 +463,19 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setMunicipio(extracted.municipio || '');
     setModalidade(extracted.modalidade || 'Outro');
     setDataSessao(extracted.data_sessao || '');
+    setDataLimiteCredenciamento('');
+    setWhatsappContato(DEFAULT_HEMERA_WHATSAPP_DISPLAY);
     setValorEstimado(
       extracted.valor_estimado !== null && extracted.valor_estimado !== undefined
         ? String(extracted.valor_estimado)
         : ''
     );
     setResumo(extracted.resumo || '');
+    setEspecialidadesValores([]);
+    setNewEspNome('');
+    setNewEspValor('');
+    setNewEspUnidade(LICITACAO_UNIDADES_VALOR[0]);
+    setNewEspObs('');
 
     // Campos automáticos de rastreio e status padrão pós-importação
     setStatusAnalise('Em Análise');
@@ -455,8 +520,15 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setMunicipio(rec.municipio);
     setModalidade(rec.modalidade);
     setDataSessao(rec.data_sessao);
+    setDataLimiteCredenciamento(rec.data_limite_credenciamento || '');
+    setWhatsappContato(rec.whatsapp_contato || DEFAULT_HEMERA_WHATSAPP_DISPLAY);
     setValorEstimado(rec.valor_estimado !== null ? String(rec.valor_estimado) : '');
     setResumo(rec.resumo);
+    setEspecialidadesValores(rec.especialidades_valores || []);
+    setNewEspNome('');
+    setNewEspValor('');
+    setNewEspUnidade(LICITACAO_UNIDADES_VALOR[0]);
+    setNewEspObs('');
     setStatusAnalise(rec.status_analise);
     setUnidadeId(rec.unidade_id || '');
     const savedIds = rec.participantes_ids || [];
@@ -526,8 +598,11 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           municipio: municipio.trim(),
           modalidade,
           data_sessao: dataSessao.trim(),
+          data_limite_credenciamento: dataLimiteCredenciamento.trim(),
           valor_estimado: safeValor,
           resumo: resumo.trim(),
+          especialidades_valores: especialidadesValores,
+          whatsapp_contato: whatsappContato.trim() || DEFAULT_HEMERA_WHATSAPP_DISPLAY,
           status_analise: statusAnalise,
           arquivo_origem: arquivoOrigem.trim() || 'Cadastro manual',
           arquivo_tamanho_bytes: arquivoTamanhoBytes,
@@ -558,6 +633,11 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
               r.id === saved.id
                 ? {
                     ...saved,
+                    share_token: r.share_token,
+                    share_ativo: r.share_ativo,
+                    share_permitir_pdf: r.share_permitir_pdf,
+                    share_destinatario: r.share_destinatario,
+                    share_updated_at: r.share_updated_at,
                     created_by_uid: r.created_by_uid,
                     created_by_nome: r.created_by_nome,
                     created_at: r.created_at,
@@ -886,7 +966,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           </div>
         </div>
 
-        {/* Linha 3: Data da Sessão, Valor Estimado, Unidade Vinculada (opcional) */}
+        {/* Linha 3: Data da Sessão, Data Limite Credenciamento, Valor Estimado */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700">
@@ -896,6 +976,18 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
               type="datetime-local"
               value={dataSessao}
               onChange={(e) => setDataSessao(e.target.value)}
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Data Limite para Credenciamento
+            </label>
+            <input
+              type="date"
+              value={dataLimiteCredenciamento.slice(0, 10)}
+              onChange={(e) => setDataLimiteCredenciamento(e.target.value)}
               className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
             />
           </div>
@@ -919,7 +1011,10 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
               </p>
             )}
           </div>
+        </div>
 
+        {/* Linha 3B: Unidade Vinculada + WhatsApp de Contato para Validação */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label className="block text-xs font-semibold text-slate-700">
               Unidade / Projeto Vinculado (opcional)
@@ -937,6 +1032,20 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              WhatsApp de Retorno / Dúvidas (página do cliente)
+            </label>
+            <input
+              type="text"
+              value={whatsappContato}
+              onChange={(e) => setWhatsappContato(e.target.value)}
+              maxLength={30}
+              placeholder="(17) 99717-6084"
+              className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 font-mono text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+            />
           </div>
         </div>
 
@@ -1197,6 +1306,110 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                   Concluir
                 </button>
               </div>
+            </div>
+          )}
+        </div>
+
+        {/* Especialidades e Valores (Valor Hora / Valor Pago para página de validação) */}
+        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Stethoscope className="h-4 w-4 text-emerald-700" />
+              <div>
+                <h4 className="text-xs font-bold text-slate-800">
+                  Tabela de Especialidades e Valores Pagos (opcional — aparece no link do cliente)
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Informe as especialidades e o valor hora ou valor pago pelo edital para que o cliente valide rapidamente pelo celular.
+                </p>
+              </div>
+            </div>
+            {especialidadesValores.length > 0 && (
+              <span className="text-[11px] font-semibold text-emerald-800">
+                {especialidadesValores.length}{' '}
+                {especialidadesValores.length === 1 ? 'especialidade' : 'especialidades'}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
+            <input
+              type="text"
+              value={newEspNome}
+              onChange={(e) => setNewEspNome(e.target.value)}
+              placeholder="Especialidade (ex.: Clínica Médica, Pediatria)"
+              maxLength={160}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 md:col-span-4"
+            />
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={newEspValor}
+              onChange={(e) => setNewEspValor(e.target.value)}
+              placeholder="Valor R$ (ex.: 150.00)"
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900 md:col-span-2"
+            />
+            <select
+              value={newEspUnidade}
+              onChange={(e) => setNewEspUnidade(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 md:col-span-2"
+            >
+              {LICITACAO_UNIDADES_VALOR.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={newEspObs}
+              onChange={(e) => setNewEspObs(e.target.value)}
+              placeholder="Obs. opcional (ex.: Plantão diurno)"
+              maxLength={300}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 md:col-span-2"
+            />
+            <button
+              type="button"
+              onClick={handleAddEspecialidadeValor}
+              className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer md:col-span-2"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Adicionar
+            </button>
+          </div>
+
+          {especialidadesValores.length > 0 && (
+            <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white overflow-hidden">
+              {especialidadesValores.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-semibold text-slate-900">{item.especialidade}</span>
+                    {item.observacao && (
+                      <span className="ml-2 text-[11px] text-slate-500">· {item.observacao}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="font-mono font-bold text-[#003b66] tabular-nums">
+                      {item.valor_hora !== null
+                        ? formatCurrencyBR(item.valor_hora)
+                        : 'A definir'}
+                      {item.unidade_valor ? ` / ${item.unidade_valor}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveEspecialidadeValor(item.id)}
+                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      aria-label={`Remover ${item.especialidade}`}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -1685,6 +1898,21 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                             Sessão: {formatDateTimeDisplay(rec.data_sessao)}
                           </span>
                         )}
+                        {rec.data_limite_credenciamento && (
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
+                            <CalendarCheck2 className="h-3.5 w-3.5 text-emerald-600" />
+                            Limite Credenc.: {formatDateTimeDisplay(rec.data_limite_credenciamento)}
+                          </span>
+                        )}
+                        {rec.especialidades_valores && rec.especialidades_valores.length > 0 && (
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                            <Stethoscope className="h-3.5 w-3.5 text-[#00609e]" />
+                            {rec.especialidades_valores.length}{' '}
+                            {rec.especialidades_valores.length === 1
+                              ? 'especialidade'
+                              : 'especialidades'}
+                          </span>
+                        )}
                         <span className="font-mono font-semibold text-slate-800">
                           {rec.valor_estimado !== null
                             ? formatCurrencyBR(rec.valor_estimado)
@@ -1793,6 +2021,19 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
 
                     {/* Ações do registro */}
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShareModalRecord(rec)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          rec.share_ativo
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            : 'border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
+                        }`}
+                        title="Gerar link de validação do edital para enviar ao cliente pelo WhatsApp"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        {rec.share_ativo ? 'Link WhatsApp Ativo' : 'Enviar p/ Cliente'}
+                      </button>
                       {rec.resumo_pdf_nome && (
                         <>
                           <button
@@ -1831,13 +2072,14 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                           Drive
                         </a>
                       )}
-                      {rec.resumo && (
+                      {(rec.resumo ||
+                        (rec.especialidades_valores && rec.especialidades_valores.length > 0)) && (
                         <button
                           type="button"
                           onClick={() => setExpandedId(isExpanded ? null : rec.id)}
                           className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
-                          Resumo
+                          Detalhes
                           {isExpanded ? (
                             <ChevronUp className="h-3.5 w-3.5" />
                           ) : (
@@ -1890,19 +2132,57 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                     </div>
                   </div>
 
-                  {isExpanded && rec.resumo && (
-                    <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
-                      <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                        Resumo Executivo
-                      </p>
-                      {rec.resumo}
-                      {rec.observacoes && (
-                        <p className="mt-2.5 border-t border-slate-200 pt-2 text-slate-600">
-                          <strong>Observações:</strong> {rec.observacoes}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                  {isExpanded &&
+                    (rec.resumo ||
+                      (rec.especialidades_valores && rec.especialidades_valores.length > 0)) && (
+                      <div className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700">
+                        {rec.especialidades_valores && rec.especialidades_valores.length > 0 && (
+                          <div>
+                            <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                              Especialidades e Valores Pagos
+                            </p>
+                            <div className="divide-y divide-slate-200/70 rounded-lg border border-slate-200 bg-white">
+                              {rec.especialidades_valores.map((esp) => (
+                                <div
+                                  key={esp.id}
+                                  className="flex items-center justify-between gap-3 px-3 py-2"
+                                >
+                                  <div>
+                                    <span className="font-semibold text-slate-900">
+                                      {esp.especialidade}
+                                    </span>
+                                    {esp.observacao && (
+                                      <span className="ml-2 text-[11px] text-slate-500">
+                                        · {esp.observacao}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="shrink-0 font-mono font-bold tabular-nums text-[#003b66]">
+                                    {esp.valor_hora !== null
+                                      ? formatCurrencyBR(esp.valor_hora)
+                                      : 'A definir'}
+                                    {esp.unidade_valor ? ` / ${esp.unidade_valor}` : ''}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {rec.resumo && (
+                          <div className="whitespace-pre-line">
+                            <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                              Resumo Executivo
+                            </p>
+                            {rec.resumo}
+                          </div>
+                        )}
+                        {rec.observacoes && (
+                          <p className="border-t border-slate-200 pt-2 text-slate-600">
+                            <strong>Observações:</strong> {rec.observacoes}
+                          </p>
+                        )}
+                      </div>
+                    )}
                 </div>
               );
             })}
@@ -1971,6 +2251,17 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           </div>
         </div>
       )}
+      {/* Modal de Compartilhamento para Validação do Cliente (WhatsApp) */}
+      <ShareLicitacaoModal
+        record={shareModalRecord}
+        portalUser={portalUser}
+        onClose={() => setShareModalRecord(null)}
+        onUpdated={(updated) => {
+          setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          setShareModalRecord(updated);
+        }}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

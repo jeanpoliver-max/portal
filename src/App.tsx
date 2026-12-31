@@ -46,6 +46,11 @@ const AdminLicitacoesTab = lazy(() =>
     default: m.AdminLicitacoesTab,
   }))
 );
+const PublicLicitacaoSharePage = lazy(() =>
+  import('./components/PublicLicitacaoSharePage').then((m) => ({
+    default: m.PublicLicitacaoSharePage,
+  }))
+);
 import { auth, signOutAdmin } from './firebase';
 import {
   LGPD_CURRENT_VERSION,
@@ -155,7 +160,43 @@ function updateUrlUnitParam(unitId: string | null): void {
   }
 }
 
+function readPublicEditalTokenFromUrl(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get('edital')?.trim();
+    if (fromQuery && /^[a-zA-Z0-9_-]{16,64}$/.test(fromQuery)) {
+      return fromQuery;
+    }
+    const hash = window.location.hash.replace(/^#/, '');
+    const hashMatch = hash.match(/(?:^|&)edital=([a-zA-Z0-9_-]{16,64})(?:&|$)/);
+    if (hashMatch?.[1]) {
+      return hashMatch[1];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
+  const publicEditalToken = readPublicEditalTokenFromUrl();
+  if (publicEditalToken) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-[#f1f5f9] text-sm font-medium text-slate-600">
+            Carregando resumo do edital...
+          </div>
+        }
+      >
+        <PublicLicitacaoSharePage token={publicEditalToken} />
+      </Suspense>
+    );
+  }
+  return <AuthenticatedPortalApp />;
+}
+
+function AuthenticatedPortalApp() {
   const [store, setStore] = useState<MultiUnitStore>({
     version: 2,
     units: [],

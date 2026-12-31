@@ -1065,8 +1065,11 @@
         "municipio": { "type": "string", "maxLength": 160 },
         "modalidade": { "type": "string", "enum": ["Pregão Eletrônico", "Concorrência", "Dispensa", "Credenciamento", "Chamamento Público / Credenciamento", "Outro"], "maxLength": 60 },
         "data_sessao": { "type": "string", "maxLength": 16, "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})?$" },
+        "data_limite_credenciamento": { "type": "string", "maxLength": 16, "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?)?$" },
         "valor_estimado": { "type": "number" },
         "resumo": { "type": "string", "maxLength": 6000 },
+        "especialidades_valores": { "type": "array", "description": "Tabela de especialidades e valor pago/hora do edital (máx. 50)." },
+        "whatsapp_contato": { "type": "string", "maxLength": 30 },
         "status_analise": { "type": "string", "enum": ["Não Analisado", "Em Análise", "Apto / Participar", "Descartado", "Em Disputa", "Homologado", "Encerrado"], "maxLength": 40 },
         "arquivo_origem": { "type": "string", "maxLength": 260 },
         "arquivo_tamanho_bytes": { "type": "integer" },
@@ -1079,6 +1082,11 @@
         "resumo_pdf_tipo": { "type": "string", "maxLength": 120 },
         "resumo_pdf_tamanho": { "type": "integer" },
         "resumo_pdf_partes": { "type": "integer" },
+        "share_token": { "type": "string", "maxLength": 64 },
+        "share_ativo": { "type": "boolean" },
+        "share_permitir_pdf": { "type": "boolean" },
+        "share_destinatario": { "type": "string", "maxLength": 160 },
+        "share_updated_at": { "type": "string", "maxLength": 40 },
         "unidade_id": { "type": "string", "maxLength": 128 },
         "unidade_nome": { "type": "string", "maxLength": 200 },
         "participantes_ids": { "type": "array", "description": "IDs das instituições e parceiros participantes (máx. 30)." },
@@ -1106,6 +1114,59 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ordem", "conteudo", "createdBy", "createdAt"]
+    },
+    "LicitacaoCompartilhada": {
+      "title": "LicitacaoCompartilhada",
+      "description": "Cartão público somente-leitura por token secreto para validação do edital via link no WhatsApp (sem necessidade de login do cliente).",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "licitacao_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ativo": { "type": "boolean" },
+        "numero_edital": { "type": "string", "maxLength": 120 },
+        "orgao": { "type": "string", "maxLength": 240 },
+        "estado": { "type": "string", "maxLength": 2, "pattern": "^([A-Z]{2})?$" },
+        "municipio": { "type": "string", "maxLength": 160 },
+        "modalidade": { "type": "string", "enum": ["Pregão Eletrônico", "Concorrência", "Dispensa", "Credenciamento", "Chamamento Público / Credenciamento", "Outro"], "maxLength": 60 },
+        "data_sessao": { "type": "string", "maxLength": 16, "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})?$" },
+        "data_limite_credenciamento": { "type": "string", "maxLength": 16, "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?)?$" },
+        "valor_estimado": { "type": "number" },
+        "resumo": { "type": "string", "maxLength": 6000 },
+        "especialidades_valores": { "type": "array", "description": "Tabela de especialidades e valores pagos exibida ao cliente." },
+        "whatsapp_contato": { "type": "string", "maxLength": 30 },
+        "destinatario_nome": { "type": "string", "maxLength": 160 },
+        "permitir_download_pdf": { "type": "boolean" },
+        "resumo_pdf_nome": { "type": "string", "maxLength": 255 },
+        "resumo_pdf_tipo": { "type": "string", "maxLength": 120 },
+        "resumo_pdf_tamanho": { "type": "integer" },
+        "resumo_pdf_partes": { "type": "integer" },
+        "created_by_uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "token",
+        "licitacao_id",
+        "ativo",
+        "numero_edital",
+        "orgao",
+        "estado",
+        "municipio",
+        "modalidade",
+        "data_sessao",
+        "data_limite_credenciamento",
+        "valor_estimado",
+        "resumo",
+        "especialidades_valores",
+        "whatsapp_contato",
+        "destinatario_nome",
+        "permitir_download_pdf",
+        "resumo_pdf_nome",
+        "resumo_pdf_tipo",
+        "resumo_pdf_tamanho",
+        "resumo_pdf_partes",
+        "created_by_uid",
+        "updated_at"
+      ]
     }
   },
   "firestore": {
@@ -1212,6 +1273,14 @@
     "/licitacoes/{licitacaoId}/resumo_partes/{parteId}": {
       "schema": { "$ref": "#/entities/LicitacaoResumoPdfParte" },
       "description": "Fragmentos Base64 do PDF de resumo da licitação (1-2 páginas, até 5 MB), restritos a gestores e usuários com permissão."
+    },
+    "/licitacoes_compartilhadas/{shareToken}": {
+      "schema": { "$ref": "#/entities/LicitacaoCompartilhada" },
+      "description": "Cartão público somente-leitura por token secreto para validação de edital pelo cliente/parceiro via WhatsApp."
+    },
+    "/licitacoes_compartilhadas/{shareToken}/resumo_partes/{parteId}": {
+      "schema": { "$ref": "#/entities/LicitacaoResumoPdfParte" },
+      "description": "Fragmentos Base64 do PDF de resumo liberados para download público quando o link de compartilhamento estiver ativo com PDF autorizado."
     }
   }
 }

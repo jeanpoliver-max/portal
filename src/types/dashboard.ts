@@ -777,6 +777,14 @@ export interface LicitacaoDocumentoLink {
   url: string;
 }
 
+export interface LicitacaoEspecialidadeValor {
+  id: string;
+  especialidade: string;
+  valor_hora: number | null;
+  unidade_valor: string; // ex.: "por hora", "plantão 12h", "plantão 24h", "consulta", "mensal", "valor fixo"
+  observacao: string;
+}
+
 export interface LicitacaoRecord {
   id: string;
   numero_edital: string;
@@ -785,8 +793,11 @@ export interface LicitacaoRecord {
   municipio: string;
   modalidade: LicitacaoModalidade;
   data_sessao: string; // YYYY-MM-DDTHH:mm ou ""
+  data_limite_credenciamento?: string; // YYYY-MM-DD ou YYYY-MM-DDTHH:mm ou ""
   valor_estimado: number | null;
   resumo: string;
+  especialidades_valores?: LicitacaoEspecialidadeValor[];
+  whatsapp_contato?: string;
   status_analise: LicitacaoStatusAnalise;
   arquivo_origem: string;
   arquivo_tamanho_bytes: number | null;
@@ -799,6 +810,11 @@ export interface LicitacaoRecord {
   resumo_pdf_tipo?: string;
   resumo_pdf_tamanho?: number | null;
   resumo_pdf_partes?: number | null;
+  share_token?: string;
+  share_ativo?: boolean;
+  share_permitir_pdf?: boolean;
+  share_destinatario?: string;
+  share_updated_at?: string;
   unidade_id: string;
   unidade_nome: string;
   participantes_ids?: string[];
@@ -812,4 +828,30 @@ export interface LicitacaoRecord {
   updated_by_nome: string;
   updated_at: string;
 }
+
+export interface PublicLicitacaoShare {
+  token: string;
+  licitacao_id: string;
+  ativo: boolean;
+  numero_edital: string;
+  orgao: string;
+  estado: string;
+  municipio: string;
+  modalidade: LicitacaoModalidade;
+  data_sessao: string;
+  data_limite_credenciamento: string;
+  valor_estimado: number | null;
+  resumo: string;
+  especialidades_valores: LicitacaoEspecialidadeValor[];
+  whatsapp_contato: string;
+  destinatario_nome: string;
+  permitir_download_pdf: boolean;
+  resumo_pdf_nome: string;
+  resumo_pdf_tipo: string;
+  resumo_pdf_tamanho: number | null;
+  resumo_pdf_partes: number | null;
+  created_by_uid: string;
+  updated_at: string;
+}
+
 

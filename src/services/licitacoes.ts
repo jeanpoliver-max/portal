@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -22,10 +23,12 @@ import {
 import {
   LicitacaoAiExtractionResult,
   LicitacaoDocumentoLink,
+  LicitacaoEspecialidadeValor,
   LicitacaoModalidade,
   LicitacaoRecord,
   LicitacaoStatusAnalise,
   PortalUser,
+  PublicLicitacaoShare,
 } from '../types/dashboard';
 import { recordAuditEvent } from './auditLogs';
 
@@ -58,6 +61,10 @@ export const MAX_EDITAL_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
 export const MAX_RESUMO_PDF_BYTES = 5 * 1024 * 1024; // 5 MB (PDF de resumo 1-2 páginas)
 const RESUMO_PDF_CHUNK_CHARS = 550_000;
 
+export const DEFAULT_HEMERA_WHATSAPP_DIGITS = '5517997176084';
+export const DEFAULT_HEMERA_WHATSAPP_DISPLAY = '(17) 99717-6084';
+export const PRODUCTION_PORTAL_BASE_URL = 'https://portal.hemeragestao.com.br/';
+
 export const LICITACAO_DOCUMENTO_TIPOS = [
   'Edital Principal',
   'Termo de Referência',
@@ -68,7 +75,18 @@ export const LICITACAO_DOCUMENTO_TIPOS = [
   'Anexo / Outro',
 ] as const;
 
+export const LICITACAO_UNIDADES_VALOR = [
+  'por hora',
+  'plantão 12h',
+  'plantão 24h',
+  'consulta',
+  'procedimento',
+  'mensal',
+  'valor fixo',
+] as const;
+
 const COLLECTION_PATH = 'licitacoes';
+const SHARED_COLLECTION_PATH = 'licitacoes_compartilhadas';
 const RESUMO_PARTES_SUBCOLLECTION = 'resumo_partes';
 
 export function validateResumoPdfFile(file: File): string | null {
@@ -139,6 +157,155 @@ function sanitizeDocumentosLinks(raw: unknown): LicitacaoDocumentoLink[] {
   return result;
 }
 
+function sanitizeEspecialidadesValores(raw: unknown): LicitacaoEspecialidadeValor[] {
+  if (!Array.isArray(raw)) return [];
+  const result: LicitacaoEspecialidadeValor[] = [];
+  for (let i = 0; i < raw.length && result.length < 50; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const especialidade = clampStr(String(obj.especialidade || ''), 160);
+    if (!especialidade) continue;
+    const rawId = clampStr(String(obj.id || ''), 128).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const id = rawId || `esp_${Date.now().toString(36)}_${i + 1}`;
+    const numVal =
+      typeof obj.valor_hora === 'number' && Number.isFinite(obj.valor_hora) && obj.valor_hora >= 0
+        ? Math.min(100_000_000, Math.round(obj.valor_hora * 100) / 100)
+        : null;
+    const unidade_valor = clampStr(String(obj.unidade_valor || 'por hora'), 60) || 'por hora';
+    const observacao = clampStr(String(obj.observacao || ''), 300);
+    result.push({
+      id,
+      especialidade,
+      valor_hora: numVal,
+      unidade_valor,
+      observacao,
+    });
+  }
+  return result;
+}
+
+export function normalizeWhatsappDigits(raw: string | null | undefined): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return DEFAULT_HEMERA_WHATSAPP_DIGITS;
+  if (digits.length === 10 || digits.length === 11) {
+    return `55${digits}`;
+  }
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    return digits;
+  }
+  if (digits.length >= 8 && digits.length <= 15) {
+    return digits;
+  }
+  return DEFAULT_HEMERA_WHATSAPP_DIGITS;
+}
+
+export function formatWhatsappDisplay(raw: string | null | undefined): string {
+  const digits = normalizeWhatsappDigits(raw);
+  const local = digits.startsWith('55') && digits.length >= 12 ? digits.slice(2) : digits;
+  if (local.length === 11) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}`;
+  }
+  if (local.length === 10) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 6)}-${local.slice(6)}`;
+  }
+  return local || DEFAULT_HEMERA_WHATSAPP_DISPLAY;
+}
+
+function sanitizeWhatsappField(raw: string | null | undefined): string {
+  const cleaned = String(raw || '')
+    .replace(/[^0-9+\-\s()]/g, '')
+    .trim()
+    .slice(0, 30);
+  return cleaned;
+}
+
+export function buildWhatsappUrl(phoneRaw: string | null | undefined, message: string): string {
+  const digits = normalizeWhatsappDigits(phoneRaw);
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildWhatsappSharePickerUrl(message: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export function buildPublicEditalShareUrl(token: string, mode: 'production' | 'current' = 'production'): string {
+  const safeToken = encodeURIComponent(token.trim());
+  if (mode === 'current' && typeof window !== 'undefined') {
+    const base = `${window.location.origin}${window.location.pathname}`;
+    return `${base}?edital=${safeToken}`;
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (host.includes('hemeragestao.com.br') || host.includes('github.io')) {
+      return `${window.location.origin}${window.location.pathname}?edital=${safeToken}`;
+    }
+  }
+  return `${PRODUCTION_PORTAL_BASE_URL}?edital=${safeToken}`;
+}
+
+function formatDatePtBrSimple(raw: string): string {
+  if (!raw) return '';
+  const datePart = raw.slice(0, 10);
+  const m = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return raw;
+  const timePart = raw.length >= 16 && raw[10] === 'T' ? ` às ${raw.slice(11, 16)}` : '';
+  return `${m[3]}/${m[2]}/${m[1]}${timePart}`;
+}
+
+export function buildClientWhatsappShareMessage(
+  info: {
+    numero_edital: string;
+    orgao: string;
+    municipio: string;
+    estado: string;
+    modalidade: string;
+    data_sessao?: string;
+    data_limite_credenciamento?: string;
+    destinatario_nome?: string;
+  },
+  shareUrl: string
+): string {
+  const saudacao = info.destinatario_nome?.trim()
+    ? `Olá, ${info.destinatario_nome.trim()}! Aqui é da Hêmera Gestão.`
+    : 'Olá! Aqui é da Hêmera Gestão.';
+  const tituloEdital = info.numero_edital
+    ? `Edital ${info.numero_edital}`
+    : info.modalidade || 'Edital de Licitação';
+  const local = [info.municipio, info.estado].filter(Boolean).join('/');
+  const linhas: string[] = [
+    saudacao,
+    '',
+    `Segue o resumo do *${tituloEdital}* para sua validação:`,
+  ];
+  if (info.orgao) linhas.push(`• *Órgão:* ${info.orgao}`);
+  if (local) linhas.push(`• *Local:* ${local}`);
+  if (info.data_limite_credenciamento) {
+    linhas.push(`• *Prazo limite credenciamento:* ${formatDatePtBrSimple(info.data_limite_credenciamento)}`);
+  } else if (info.data_sessao) {
+    linhas.push(`• *Data / Sessão:* ${formatDatePtBrSimple(info.data_sessao)}`);
+  }
+  linhas.push('', 'Acesse valores por especialidade, resumo e PDF no link abaixo:', shareUrl);
+  return linhas.join('\n');
+}
+
+function generateSecureShareToken(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = new Uint8Array(24);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let token = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    token += alphabet[bytes[i] % alphabet.length];
+  }
+  return token;
+}
+
 function tsToIso(val: unknown): string {
   if (!val) return '';
   if (val instanceof Timestamp) return val.toDate().toISOString();
@@ -175,6 +342,15 @@ function normalizeDataSessao(raw: string): string {
   return match ? `${match[1]}T${match[2]}` : '';
 }
 
+function normalizeDataLimiteCredenciamento(raw: string | null | undefined): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const full = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+  if (full) return `${full[1]}T${full[2]}`;
+  const dateOnly = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return dateOnly ? dateOnly[1] : '';
+}
+
 function normalizeUf(raw: string): string {
   const s = raw.trim().toUpperCase().replace(/[^A-Z]/g, '');
   return (ESTADOS_BR as readonly string[]).includes(s) ? s : '';
@@ -208,11 +384,14 @@ function mapDocToLicitacao(id: string, raw: Record<string, unknown>): LicitacaoR
     municipio: String(raw.municipio || ''),
     modalidade,
     data_sessao: String(raw.data_sessao || ''),
+    data_limite_credenciamento: String(raw.data_limite_credenciamento || ''),
     valor_estimado:
       typeof raw.valor_estimado === 'number' && Number.isFinite(raw.valor_estimado)
         ? raw.valor_estimado
         : null,
     resumo: String(raw.resumo || ''),
+    especialidades_valores: sanitizeEspecialidadesValores(raw.especialidades_valores),
+    whatsapp_contato: String(raw.whatsapp_contato || ''),
     status_analise,
     arquivo_origem: String(raw.arquivo_origem || ''),
     arquivo_tamanho_bytes:
@@ -234,6 +413,11 @@ function mapDocToLicitacao(id: string, raw: Record<string, unknown>): LicitacaoR
       typeof raw.resumo_pdf_partes === 'number' && Number.isFinite(raw.resumo_pdf_partes)
         ? raw.resumo_pdf_partes
         : null,
+    share_token: String(raw.share_token || ''),
+    share_ativo: Boolean(raw.share_ativo),
+    share_permitir_pdf: Boolean(raw.share_permitir_pdf),
+    share_destinatario: String(raw.share_destinatario || ''),
+    share_updated_at: String(raw.share_updated_at || ''),
     unidade_id: String(raw.unidade_id || ''),
     unidade_nome: String(raw.unidade_nome || ''),
     participantes_ids: Array.isArray(raw.participantes_ids)
@@ -275,8 +459,11 @@ export interface SaveLicitacaoInput {
   municipio: string;
   modalidade: LicitacaoModalidade;
   data_sessao: string;
+  data_limite_credenciamento?: string;
   valor_estimado: number | null;
   resumo: string;
+  especialidades_valores?: LicitacaoEspecialidadeValor[];
+  whatsapp_contato?: string;
   status_analise: LicitacaoStatusAnalise;
   arquivo_origem: string;
   arquivo_tamanho_bytes: number | null;
@@ -390,8 +577,11 @@ export async function saveLicitacao(
       ? input.modalidade
       : ('Outro' as LicitacaoModalidade),
     data_sessao: normalizeDataSessao(input.data_sessao),
+    data_limite_credenciamento: normalizeDataLimiteCredenciamento(input.data_limite_credenciamento),
     valor_estimado: normalizeValor(input.valor_estimado),
     resumo: clampStr(input.resumo, 6000),
+    especialidades_valores: sanitizeEspecialidadesValores(input.especialidades_valores),
+    whatsapp_contato: sanitizeWhatsappField(input.whatsapp_contato),
     status_analise: (LICITACAO_STATUS_ANALISE as readonly string[]).includes(input.status_analise)
       ? input.status_analise
       : ('Não Analisado' as LicitacaoStatusAnalise),
@@ -549,12 +739,349 @@ export async function downloadLicitacaoResumoPdf(
   });
 }
 
+async function deleteSharedResumoPdfParts(shareToken: string): Promise<void> {
+  const partsCol = collection(
+    db,
+    SHARED_COLLECTION_PATH,
+    shareToken,
+    RESUMO_PARTES_SUBCOLLECTION
+  );
+  const snap = await getDocs(query(partsCol, where('ordem', '>=', 1), limit(30)));
+  if (snap.empty) return;
+  const batch = writeBatch(db);
+  snap.docs.forEach((d) => batch.delete(d.ref));
+  await batch.commit();
+}
+
+export interface PublishLicitacaoShareOptions {
+  destinatarioNome?: string;
+  whatsappContato?: string;
+  permitirDownloadPdf: boolean;
+}
+
+export async function publishLicitacaoShareLink(
+  record: LicitacaoRecord,
+  options: PublishLicitacaoShareOptions,
+  actor: PortalUser
+): Promise<{ share: PublicLicitacaoShare; token: string }> {
+  const existingToken =
+    record.share_token && /^[a-zA-Z0-9_-]{16,64}$/.test(record.share_token)
+      ? record.share_token
+      : '';
+  const token = existingToken || generateSecureShareToken();
+  const sharePath = `${SHARED_COLLECTION_PATH}/${token}`;
+  const shareRef = doc(db, SHARED_COLLECTION_PATH, token);
+
+  const destinatario_nome = clampStr(options.destinatarioNome, 160);
+  const whatsappClean =
+    sanitizeWhatsappField(options.whatsappContato || record.whatsapp_contato) ||
+    DEFAULT_HEMERA_WHATSAPP_DISPLAY;
+  const hasInternalPdf = Boolean(
+    record.resumo_pdf_nome && record.resumo_pdf_partes && record.resumo_pdf_partes > 0
+  );
+  const permitir_download_pdf = Boolean(options.permitirDownloadPdf && hasInternalPdf);
+
+  const shareDataBase = {
+    ativo: true,
+    numero_edital: clampStr(record.numero_edital, 120),
+    orgao: clampStr(record.orgao, 240),
+    estado: normalizeUf(record.estado),
+    municipio: clampStr(record.municipio, 160),
+    modalidade: (LICITACAO_MODALIDADES as readonly string[]).includes(record.modalidade)
+      ? record.modalidade
+      : ('Outro' as LicitacaoModalidade),
+    data_sessao: normalizeDataSessao(record.data_sessao),
+    data_limite_credenciamento: normalizeDataLimiteCredenciamento(
+      record.data_limite_credenciamento
+    ),
+    valor_estimado: normalizeValor(record.valor_estimado),
+    resumo: clampStr(record.resumo, 6000),
+    especialidades_valores: sanitizeEspecialidadesValores(record.especialidades_valores),
+    whatsapp_contato: whatsappClean,
+    destinatario_nome,
+    permitir_download_pdf,
+    resumo_pdf_nome: permitir_download_pdf ? clampStr(record.resumo_pdf_nome, 255) : '',
+    resumo_pdf_tipo: permitir_download_pdf
+      ? clampStr(record.resumo_pdf_tipo || 'application/pdf', 120)
+      : '',
+    resumo_pdf_tamanho:
+      permitir_download_pdf && typeof record.resumo_pdf_tamanho === 'number'
+        ? Math.round(record.resumo_pdf_tamanho)
+        : null,
+    resumo_pdf_partes:
+      permitir_download_pdf && typeof record.resumo_pdf_partes === 'number'
+        ? Math.round(record.resumo_pdf_partes)
+        : null,
+    updated_at: serverTimestamp(),
+  };
+
+  let createdByUid = actor.uid;
+  try {
+    let existsAlready = false;
+    if (existingToken) {
+      const existingSnap = await getDoc(shareRef);
+      if (existingSnap.exists()) {
+        existsAlready = true;
+        const rawExisting = existingSnap.data() as Record<string, unknown>;
+        if (typeof rawExisting.created_by_uid === 'string' && rawExisting.created_by_uid) {
+          createdByUid = rawExisting.created_by_uid;
+        }
+      }
+    }
+
+    if (existsAlready) {
+      await updateDoc(shareRef, shareDataBase);
+    } else {
+      await setDoc(shareRef, {
+        token,
+        licitacao_id: record.id,
+        ...shareDataBase,
+        created_by_uid: actor.uid,
+      });
+    }
+
+    // Sincroniza partes do PDF público conforme permissão selecionada
+    await deleteSharedResumoPdfParts(token);
+    if (permitir_download_pdf) {
+      const srcSnap = await getDocs(
+        query(
+          collection(db, COLLECTION_PATH, record.id, RESUMO_PARTES_SUBCOLLECTION),
+          where('ordem', '>=', 1),
+          orderBy('ordem', 'asc'),
+          limit(25)
+        )
+      );
+      if (!srcSnap.empty) {
+        const batch = writeBatch(db);
+        srcSnap.docs.forEach((d, idx) => {
+          const data = d.data() as { ordem?: unknown; conteudo?: unknown };
+          const ordem =
+            typeof data.ordem === 'number' && Number.isFinite(data.ordem) ? data.ordem : idx + 1;
+          const partId = `parte_${String(ordem).padStart(2, '0')}`;
+          const destRef = doc(
+            db,
+            SHARED_COLLECTION_PATH,
+            token,
+            RESUMO_PARTES_SUBCOLLECTION,
+            partId
+          );
+          batch.set(destRef, {
+            id: partId,
+            ordem,
+            conteudo: String(data.conteudo || ''),
+            createdBy: actor.uid,
+            createdAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    await updateDoc(doc(db, COLLECTION_PATH, record.id), {
+      share_token: token,
+      share_ativo: true,
+      share_permitir_pdf: permitir_download_pdf,
+      share_destinatario: destinatario_nome,
+      share_updated_at: nowIso,
+      whatsapp_contato: whatsappClean,
+      updated_by_uid: actor.uid,
+      updated_by_nome: clampStr(actor.nome, 160) || actor.email,
+      updated_at: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, sharePath);
+  }
+
+  void recordAuditEvent({
+    actor,
+    event_type: 'RECORD_UPDATED',
+    target_project_or_unit: record.unidade_id || 'portal-licitacoes',
+    target_entity: 'licitacoes_compartilhadas',
+    target_id: record.id,
+    action_summary: `Link público de validação ${
+      existingToken ? 'atualizado' : 'gerado'
+    } para a licitação ${record.numero_edital || record.orgao}${
+      destinatario_nome ? ` (destinatário: ${destinatario_nome})` : ''
+    }${permitir_download_pdf ? ' · PDF de resumo liberado' : ''}.`,
+    route: '/licitacoes',
+  });
+
+  const nowIso = new Date().toISOString();
+  const share: PublicLicitacaoShare = {
+    token,
+    licitacao_id: record.id,
+    ativo: true,
+    numero_edital: shareDataBase.numero_edital,
+    orgao: shareDataBase.orgao,
+    estado: shareDataBase.estado,
+    municipio: shareDataBase.municipio,
+    modalidade: shareDataBase.modalidade,
+    data_sessao: shareDataBase.data_sessao,
+    data_limite_credenciamento: shareDataBase.data_limite_credenciamento,
+    valor_estimado: shareDataBase.valor_estimado,
+    resumo: shareDataBase.resumo,
+    especialidades_valores: shareDataBase.especialidades_valores,
+    whatsapp_contato: shareDataBase.whatsapp_contato,
+    destinatario_nome: shareDataBase.destinatario_nome,
+    permitir_download_pdf: shareDataBase.permitir_download_pdf,
+    resumo_pdf_nome: shareDataBase.resumo_pdf_nome,
+    resumo_pdf_tipo: shareDataBase.resumo_pdf_tipo,
+    resumo_pdf_tamanho: shareDataBase.resumo_pdf_tamanho,
+    resumo_pdf_partes: shareDataBase.resumo_pdf_partes,
+    created_by_uid: createdByUid,
+    updated_at: nowIso,
+  };
+
+  return { share, token };
+}
+
+export async function revokeLicitacaoShareLink(
+  record: LicitacaoRecord,
+  actor: PortalUser
+): Promise<void> {
+  const token = record.share_token?.trim();
+  const nowIso = new Date().toISOString();
+  try {
+    if (token && /^[a-zA-Z0-9_-]{16,64}$/.test(token)) {
+      await deleteSharedResumoPdfParts(token);
+      await deleteDoc(doc(db, SHARED_COLLECTION_PATH, token));
+    }
+    await updateDoc(doc(db, COLLECTION_PATH, record.id), {
+      share_ativo: false,
+      share_permitir_pdf: false,
+      share_updated_at: nowIso,
+      updated_by_uid: actor.uid,
+      updated_by_nome: clampStr(actor.nome, 160) || actor.email,
+      updated_at: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `${SHARED_COLLECTION_PATH}/${token || record.id}`);
+  }
+
+  void recordAuditEvent({
+    actor,
+    event_type: 'RECORD_UPDATED',
+    target_project_or_unit: record.unidade_id || 'portal-licitacoes',
+    target_entity: 'licitacoes_compartilhadas',
+    target_id: record.id,
+    action_summary: `Link público de validação desativado para a licitação ${
+      record.numero_edital || record.orgao
+    }.`,
+    route: '/licitacoes',
+  });
+}
+
+export async function getPublicLicitacaoShare(
+  shareToken: string
+): Promise<PublicLicitacaoShare | null> {
+  const token = shareToken.trim();
+  if (!/^[a-zA-Z0-9_-]{16,64}$/.test(token)) {
+    return null;
+  }
+  try {
+    const snap = await getDoc(doc(db, SHARED_COLLECTION_PATH, token));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as Record<string, unknown>;
+    if (raw.ativo !== true) return null;
+
+    const modalidadeRaw = String(raw.modalidade || 'Outro');
+    const modalidade: LicitacaoModalidade = (
+      LICITACAO_MODALIDADES as readonly string[]
+    ).includes(modalidadeRaw)
+      ? (modalidadeRaw as LicitacaoModalidade)
+      : 'Outro';
+
+    return {
+      token: String(raw.token || token),
+      licitacao_id: String(raw.licitacao_id || ''),
+      ativo: true,
+      numero_edital: String(raw.numero_edital || ''),
+      orgao: String(raw.orgao || ''),
+      estado: String(raw.estado || ''),
+      municipio: String(raw.municipio || ''),
+      modalidade,
+      data_sessao: String(raw.data_sessao || ''),
+      data_limite_credenciamento: String(raw.data_limite_credenciamento || ''),
+      valor_estimado:
+        typeof raw.valor_estimado === 'number' && Number.isFinite(raw.valor_estimado)
+          ? raw.valor_estimado
+          : null,
+      resumo: String(raw.resumo || ''),
+      especialidades_valores: sanitizeEspecialidadesValores(raw.especialidades_valores),
+      whatsapp_contato: String(raw.whatsapp_contato || DEFAULT_HEMERA_WHATSAPP_DISPLAY),
+      destinatario_nome: String(raw.destinatario_nome || ''),
+      permitir_download_pdf: Boolean(raw.permitir_download_pdf),
+      resumo_pdf_nome: String(raw.resumo_pdf_nome || ''),
+      resumo_pdf_tipo: String(raw.resumo_pdf_tipo || 'application/pdf'),
+      resumo_pdf_tamanho:
+        typeof raw.resumo_pdf_tamanho === 'number' && Number.isFinite(raw.resumo_pdf_tamanho)
+          ? raw.resumo_pdf_tamanho
+          : null,
+      resumo_pdf_partes:
+        typeof raw.resumo_pdf_partes === 'number' && Number.isFinite(raw.resumo_pdf_partes)
+          ? raw.resumo_pdf_partes
+          : null,
+      created_by_uid: String(raw.created_by_uid || ''),
+      updated_at: tsToIso(raw.updated_at),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadPublicLicitacaoResumoPdf(
+  share: PublicLicitacaoShare
+): Promise<void> {
+  if (!share.permitir_download_pdf || !share.resumo_pdf_partes || share.resumo_pdf_partes <= 0) {
+    throw new Error('O PDF de resumo não está disponível para este edital.');
+  }
+  const totalParts = Math.min(20, Math.max(1, Math.round(share.resumo_pdf_partes)));
+  const chunks: string[] = [];
+
+  for (let i = 1; i <= totalParts; i += 1) {
+    const partId = `parte_${String(i).padStart(2, '0')}`;
+    const snap = await getDoc(
+      doc(db, SHARED_COLLECTION_PATH, share.token, RESUMO_PARTES_SUBCOLLECTION, partId)
+    );
+    if (!snap.exists()) {
+      throw new Error('Não foi possível localizar todas as partes do PDF de resumo.');
+    }
+    const content = String((snap.data() as { conteudo?: unknown }).conteudo || '');
+    if (!content) {
+      throw new Error('O arquivo PDF de resumo está vazio ou indisponível.');
+    }
+    chunks.push(content);
+  }
+
+  const blob = base64ToPdfBlob(chunks.join(''), share.resumo_pdf_tipo || 'application/pdf');
+  const fileName = sanitizePdfFileName(
+    share.resumo_pdf_nome || `Resumo_${share.numero_edital || 'Edital'}.pdf`
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
 export async function deleteLicitacao(
   record: LicitacaoRecord,
   actor: PortalUser
 ): Promise<void> {
   const docPath = `${COLLECTION_PATH}/${record.id}`;
   try {
+    if (record.share_token && /^[a-zA-Z0-9_-]{16,64}$/.test(record.share_token)) {
+      try {
+        await deleteSharedResumoPdfParts(record.share_token);
+        await deleteDoc(doc(db, SHARED_COLLECTION_PATH, record.share_token));
+      } catch {
+        // Ignora caso o link público já tenha sido removido
+      }
+    }
     if (record.resumo_pdf_nome || (record.resumo_pdf_partes && record.resumo_pdf_partes > 0)) {
       await deleteResumoPdfParts(record.id);
     }
