@@ -790,6 +790,8 @@ export interface LicitacaoRecord {
   caminho_drive: string;
   unidade_id: string;
   unidade_nome: string;
+  participantes_ids?: string[];
+  participantes_nomes?: string[];
   preenchido_por_ia: boolean;
   observacoes: string;
   created_by_uid: string;

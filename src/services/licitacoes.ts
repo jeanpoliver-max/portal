@@ -141,6 +141,12 @@ function mapDocToLicitacao(id: string, raw: Record<string, unknown>): LicitacaoR
     caminho_drive: String(raw.caminho_drive || ''),
     unidade_id: String(raw.unidade_id || ''),
     unidade_nome: String(raw.unidade_nome || ''),
+    participantes_ids: Array.isArray(raw.participantes_ids)
+      ? raw.participantes_ids.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 30)
+      : [],
+    participantes_nomes: Array.isArray(raw.participantes_nomes)
+      ? raw.participantes_nomes.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 30)
+      : [],
     preenchido_por_ia: Boolean(raw.preenchido_por_ia),
     observacoes: String(raw.observacoes || ''),
     created_by_uid: String(raw.created_by_uid || ''),
@@ -185,6 +191,8 @@ export interface SaveLicitacaoInput {
   caminho_drive: string;
   unidade_id?: string;
   unidade_nome?: string;
+  participantes_ids?: string[];
+  participantes_nomes?: string[];
   preenchido_por_ia: boolean;
   observacoes?: string;
 }
@@ -232,6 +240,20 @@ export async function saveLicitacao(
     caminho_drive: clampStr(input.caminho_drive, 500),
     unidade_id: clampStr(input.unidade_id, 128),
     unidade_nome: clampStr(input.unidade_nome, 200),
+    participantes_ids: Array.from(
+      new Set(
+        (input.participantes_ids || [])
+          .map((id) => clampStr(id, 128))
+          .filter((id) => /^[a-zA-Z0-9_-]+$/.test(id))
+      )
+    ).slice(0, 30),
+    participantes_nomes: Array.from(
+      new Set(
+        (input.participantes_nomes || [])
+          .map((name) => clampStr(name, 200))
+          .filter(Boolean)
+      )
+    ).slice(0, 30),
     preenchido_por_ia: Boolean(input.preenchido_por_ia),
     observacoes: clampStr(input.observacoes, 2000),
     updated_by_uid: actor.uid,

@@ -226,7 +226,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onClearInitialEditUnitIdRef.current = onClearInitialEditUnitId;
 
   React.useEffect(() => {
-    if (activeTab !== 'unidades' && activeTab !== 'contratos') return;
+    if (
+      activeTab !== 'unidades' &&
+      activeTab !== 'contratos' &&
+      activeTab !== 'licitacoes'
+    ) {
+      return;
+    }
     if (institutionsLoadedRef.current) return;
     let cancelled = false;
     listAuthorizedInstitutions(portalUser)
@@ -4223,6 +4229,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           portalUser={portalUser}
           units={units}
           activeUnitId={db.id}
+          institutions={registeredInstitutions}
+          partners={registeredPartners}
           canDelete={canDelete}
           onNotify={(msg) => onNotify?.(msg)}
         />

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Building2,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -9,6 +11,7 @@ import {
   FileText,
   FolderOpen,
   Gavel,
+  Handshake,
   HardDrive,
   Loader2,
   Plus,
@@ -16,6 +19,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ESTADOS_BR,
@@ -27,6 +31,7 @@ import {
 } from '../../services/licitacoes';
 import {
   DashboardUnitDatabase,
+  Institution,
   LicitacaoModalidade,
   LicitacaoRecord,
   LicitacaoStatusAnalise,
@@ -42,6 +47,8 @@ interface AdminLicitacoesTabProps {
   portalUser: PortalUser;
   units: DashboardUnitDatabase[];
   activeUnitId: string;
+  institutions: Institution[];
+  partners: Institution[];
   canDelete: boolean;
   onNotify: (msg: string) => void;
 }
@@ -62,6 +69,17 @@ function formatDateTimeDisplay(val: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function parseValorEstimadoInput(raw: string): number | null {
+  const trimmed = raw.trim().replace(/R\$/gi, '').replace(/\s+/g, '');
+  if (!trimmed) return null;
+  const normalized = trimmed.includes(',')
+    ? trimmed.replace(/\./g, '').replace(',', '.')
+    : trimmed;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.round(parsed * 100) / 100;
 }
 
 function getStatusBadgeClasses(status: LicitacaoStatusAnalise): string {
@@ -87,6 +105,8 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   portalUser,
   units,
   activeUnitId,
+  institutions,
+  partners,
   canDelete,
   onNotify,
 }) => {
@@ -95,6 +115,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Modal de Importação (PDF local / Texto / IA Gratuita JSON)
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -113,6 +134,10 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [resumo, setResumo] = useState('');
   const [statusAnalise, setStatusAnalise] = useState<LicitacaoStatusAnalise>('Não Analisado');
   const [unidadeId, setUnidadeId] = useState('');
+  const [participantesIds, setParticipantesIds] = useState<string[]>([]);
+  const [participantesFallbackMap, setParticipantesFallbackMap] = useState<Record<string, string>>({});
+  const [participantesPickerOpen, setParticipantesPickerOpen] = useState(false);
+  const [participantesSearch, setParticipantesSearch] = useState('');
   const [observacoes, setObservacoes] = useState('');
 
   // Campos de rastreio
@@ -129,9 +154,42 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [filterUf, setFilterUf] = useState('');
   const [filterModalidade, setFilterModalidade] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
+  const [filterParticipante, setFilterParticipante] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const formRef = useRef<HTMLFormElement | null>(null);
+  const participantesPickerRef = useRef<HTMLDivElement | null>(null);
+
+  const sortedInstitutions = useMemo(
+    () => [...institutions].sort((a, b) => a.nome_fantasia.localeCompare(b.nome_fantasia, 'pt-BR')),
+    [institutions]
+  );
+
+  const sortedPartners = useMemo(
+    () => [...partners].sort((a, b) => a.nome_fantasia.localeCompare(b.nome_fantasia, 'pt-BR')),
+    [partners]
+  );
+
+  const entityMap = useMemo(() => {
+    const map = new Map<string, Institution>();
+    for (const inst of sortedInstitutions) map.set(inst.id, inst);
+    for (const partner of sortedPartners) map.set(partner.id, partner);
+    return map;
+  }, [sortedInstitutions, sortedPartners]);
+
+  useEffect(() => {
+    if (!participantesPickerOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        participantesPickerRef.current &&
+        !participantesPickerRef.current.contains(event.target as Node)
+      ) {
+        setParticipantesPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [participantesPickerOpen]);
 
   const loadAll = async () => {
     setLoading(true);
@@ -163,6 +221,10 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setResumo('');
     setStatusAnalise('Não Analisado');
     setUnidadeId('');
+    setParticipantesIds([]);
+    setParticipantesFallbackMap({});
+    setParticipantesPickerOpen(false);
+    setParticipantesSearch('');
     setObservacoes('');
     setArquivoOrigem('');
     setArquivoTamanhoBytes(null);
@@ -173,6 +235,19 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setPreenchidoPorIa(false);
     setAiReviewNotice(false);
     setImportReviewDetail('');
+  };
+
+  const toggleParticipante = (entityId: string) => {
+    setParticipantesIds((prev) => {
+      if (prev.includes(entityId)) {
+        return prev.filter((id) => id !== entityId);
+      }
+      if (prev.length >= 30) {
+        onNotify('Limite máximo de 30 parceiros/instituições por licitação atingido.');
+        return prev;
+      }
+      return [...prev, entityId];
+    });
   };
 
   const handleApplyAiExtraction = (payload: EditalImportCompletionPayload) => {
@@ -193,6 +268,12 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
 
     // Campos automáticos de rastreio e status padrão pós-importação
     setStatusAnalise('Em Análise');
+    setUnidadeId('');
+    setParticipantesIds([]);
+    setParticipantesFallbackMap({});
+    setParticipantesPickerOpen(false);
+    setParticipantesSearch('');
+    setObservacoes('');
     setArquivoOrigem(payload.arquivo_origem);
     setArquivoTamanhoBytes(payload.arquivo_tamanho_bytes);
     setOrigemCarregamento(payload.origem_carregamento);
@@ -225,6 +306,16 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     setResumo(rec.resumo);
     setStatusAnalise(rec.status_analise);
     setUnidadeId(rec.unidade_id || '');
+    const savedIds = rec.participantes_ids || [];
+    const savedNames = rec.participantes_nomes || [];
+    const fallbackObj: Record<string, string> = {};
+    savedIds.forEach((id, idx) => {
+      if (savedNames[idx]) fallbackObj[id] = savedNames[idx];
+    });
+    setParticipantesIds(savedIds);
+    setParticipantesFallbackMap(fallbackObj);
+    setParticipantesPickerOpen(false);
+    setParticipantesSearch('');
     setObservacoes(rec.observacoes || '');
     setArquivoOrigem(rec.arquivo_origem || '');
     setArquivoTamanhoBytes(rec.arquivo_tamanho_bytes);
@@ -244,16 +335,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
       return;
     }
 
-    const parsedValor =
-      valorEstimado.trim() === ''
-        ? null
-        : Number(valorEstimado.replace(/\./g, '').replace(',', '.'));
-    const safeValor =
-      parsedValor !== null && Number.isFinite(parsedValor) && parsedValor >= 0
-        ? parsedValor
-        : valorEstimado.trim() !== '' && Number.isFinite(Number(valorEstimado))
-        ? Math.max(0, Number(valorEstimado))
-        : null;
+    const safeValor = parseValorEstimadoInput(valorEstimado);
 
     const matchedUnit = units.find((u) => u.id === unidadeId);
     const trimmedLink = linkDrive.trim();
@@ -264,6 +346,14 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
 
     setSaving(true);
     try {
+      const resolvedParticipantesNomes = participantesIds
+        .map((id) => {
+          const found = entityMap.get(id);
+          if (found) return found.nome_fantasia || found.razao_social;
+          return participantesFallbackMap[id] || '';
+        })
+        .filter(Boolean);
+
       const saved = await saveLicitacao(
         {
           id: editId || undefined,
@@ -284,6 +374,8 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           caminho_drive: caminhoDrive.trim(),
           unidade_id: matchedUnit?.id || '',
           unidade_nome: matchedUnit?.unidade.nome || '',
+          participantes_ids: participantesIds,
+          participantes_nomes: resolvedParticipantesNomes,
           preenchido_por_ia: preenchidoPorIa,
           observacoes: observacoes.trim(),
         },
@@ -291,7 +383,18 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
       );
 
       setRecords((prev) =>
-        editId ? prev.map((r) => (r.id === saved.id ? saved : r)) : [saved, ...prev]
+        editId
+          ? prev.map((r) =>
+              r.id === saved.id
+                ? {
+                    ...saved,
+                    created_by_uid: r.created_by_uid,
+                    created_by_nome: r.created_by_nome,
+                    created_at: r.created_at,
+                  }
+                : r
+            )
+          : [saved, ...prev]
       );
       onNotify(
         editId
@@ -316,6 +419,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
       await deleteLicitacao(rec, portalUser);
       setRecords((prev) => prev.filter((r) => r.id !== rec.id));
       if (editId === rec.id) resetForm();
+      setConfirmDeleteId(null);
       onNotify(`Licitação ${rec.numero_edital || rec.orgao} excluída.`);
     } catch (err) {
       console.error('Erro ao excluir licitação:', err);
@@ -331,6 +435,9 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
       if (filterUf && rec.estado !== filterUf) return false;
       if (filterModalidade && rec.modalidade !== filterModalidade) return false;
       if (filterStatus && rec.status_analise !== filterStatus) return false;
+      if (filterParticipante && !(rec.participantes_ids || []).includes(filterParticipante)) {
+        return false;
+      }
       if (q) {
         const hay = [
           rec.numero_edital,
@@ -340,6 +447,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           rec.resumo,
           rec.arquivo_origem,
           rec.caminho_drive,
+          ...(rec.participantes_nomes || []),
         ]
           .join(' ')
           .toLowerCase();
@@ -347,7 +455,27 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
       }
       return true;
     });
-  }, [records, searchQuery, filterUf, filterModalidade, filterStatus]);
+  }, [records, searchQuery, filterUf, filterModalidade, filterStatus, filterParticipante]);
+
+  const filteredInstitutionsForPicker = useMemo(() => {
+    const q = participantesSearch.trim().toLowerCase();
+    if (!q) return sortedInstitutions;
+    return sortedInstitutions.filter((inst) =>
+      `${inst.nome_fantasia} ${inst.razao_social} ${inst.cnpj} ${inst.municipio_sede}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [sortedInstitutions, participantesSearch]);
+
+  const filteredPartnersForPicker = useMemo(() => {
+    const q = participantesSearch.trim().toLowerCase();
+    if (!q) return sortedPartners;
+    return sortedPartners.filter((p) =>
+      `${p.nome_fantasia} ${p.razao_social} ${p.cnpj} ${p.segmento || ''} ${p.municipio_sede}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [sortedPartners, participantesSearch]);
 
   const kpis = useMemo(() => {
     const emAnalise = records.filter((r) => r.status_analise === 'Em Análise').length;
@@ -366,11 +494,10 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     };
   }, [records]);
 
-  const parsedValorPreview = useMemo(() => {
-    if (!valorEstimado.trim()) return null;
-    const n = Number(valorEstimado.replace(',', '.'));
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  }, [valorEstimado]);
+  const parsedValorPreview = useMemo(
+    () => parseValorEstimadoInput(valorEstimado),
+    [valorEstimado]
+  );
 
   return (
     <div className="space-y-6">
@@ -638,6 +765,267 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
           </div>
         </div>
 
+        {/* Linha 4: Parceiros / Instituições Participantes (Múltipla Seleção) */}
+        <div ref={participantesPickerRef} className="relative">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              Parceiros / Instituições Participantes (múltipla seleção — opcional)
+            </label>
+            <div className="flex items-center gap-2">
+              {participantesIds.length > 0 && (
+                <>
+                  <span className="text-[11px] font-medium text-[#00609e]">
+                    {participantesIds.length}{' '}
+                    {participantesIds.length === 1 ? 'selecionado' : 'selecionados'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setParticipantesIds([])}
+                    className="text-[11px] font-medium text-slate-500 hover:text-red-600 hover:underline cursor-pointer"
+                  >
+                    Limpar seleção
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div
+            onClick={() => setParticipantesPickerOpen((prev) => !prev)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setParticipantesPickerOpen((prev) => !prev);
+              }
+            }}
+            aria-expanded={participantesPickerOpen}
+            className="mt-1 flex min-h-9 w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 hover:border-slate-400 focus:border-[#00609e] focus:outline-none cursor-pointer"
+          >
+            <div className="flex flex-1 flex-wrap items-center gap-1.5">
+              {participantesIds.length === 0 ? (
+                <span className="text-slate-400">
+                  Clique para selecionar uma ou mais instituições e/ou parceiros participantes...
+                </span>
+              ) : (
+                participantesIds.map((id) => {
+                  const entity = entityMap.get(id);
+                  const isPartner = entity?.entity_type === 'parceiro';
+                  const displayName =
+                    entity?.nome_fantasia ||
+                    entity?.razao_social ||
+                    participantesFallbackMap[id] ||
+                    id;
+                  return (
+                    <span
+                      key={id}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                        isPartner
+                          ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                          : 'border-sky-200 bg-sky-50 text-[#00609e]'
+                      }`}
+                    >
+                      {isPartner ? (
+                        <Handshake className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <Building2 className="h-3 w-3 shrink-0" />
+                      )}
+                      <span className="opacity-70 text-[10px]">
+                        {isPartner ? 'Parceiro:' : 'Inst.:'}
+                      </span>
+                      <span>{displayName}</span>
+                      <button
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          toggleParticipante(id);
+                        }}
+                        className="ml-0.5 rounded p-0.5 hover:bg-black/10 cursor-pointer"
+                        aria-label={`Remover ${displayName}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })
+              )}
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                participantesPickerOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+
+          {participantesPickerOpen && (
+            <div className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+              {sortedInstitutions.length + sortedPartners.length > 4 && (
+                <div className="border-b border-slate-100 bg-slate-50 p-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={participantesSearch}
+                      onChange={(e) => setParticipantesSearch(e.target.value)}
+                      placeholder="Buscar instituição ou parceiro por nome, CNPJ ou município..."
+                      className="h-8 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-xs text-slate-900 focus:border-[#00609e] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="max-h-64 overflow-y-auto p-2 space-y-3">
+                {sortedInstitutions.length === 0 && sortedPartners.length === 0 ? (
+                  <p className="px-2 py-4 text-center text-xs text-slate-500">
+                    Nenhuma instituição ou parceiro cadastrado ainda. Cadastre em{' '}
+                    <strong>Instituições</strong> ou <strong>Parceiros</strong> para selecionar aqui.
+                  </p>
+                ) : filteredInstitutionsForPicker.length === 0 &&
+                  filteredPartnersForPicker.length === 0 ? (
+                  <p className="px-2 py-4 text-center text-xs text-slate-500">
+                    Nenhum resultado encontrado para &ldquo;{participantesSearch}&rdquo;.
+                  </p>
+                ) : (
+                  <>
+                    {filteredInstitutionsForPicker.length > 0 && (
+                      <div>
+                        <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Instituições ({filteredInstitutionsForPicker.length})
+                        </p>
+                        <div className="space-y-0.5">
+                          {filteredInstitutionsForPicker.map((inst) => {
+                            const checked = participantesIds.includes(inst.id);
+                            return (
+                              <button
+                                key={inst.id}
+                                type="button"
+                                onClick={() => toggleParticipante(inst.id)}
+                                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                  checked
+                                    ? 'bg-sky-50 text-[#00609e]'
+                                    : 'text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                      checked
+                                        ? 'border-[#00609e] bg-[#00609e] text-white'
+                                        : 'border-slate-300 bg-white'
+                                    }`}
+                                  >
+                                    {checked && <Check className="h-3 w-3" />}
+                                  </span>
+                                  <Building2 className="h-3.5 w-3.5 shrink-0 text-[#00609e]/80" />
+                                  <div className="min-w-0">
+                                    <p className="truncate font-semibold">{inst.nome_fantasia}</p>
+                                    {(inst.municipio_sede || inst.cnpj) && (
+                                      <p className="truncate text-[11px] text-slate-500">
+                                        {[
+                                          inst.municipio_sede
+                                            ? `${inst.municipio_sede}${inst.uf ? `/${inst.uf}` : ''}`
+                                            : '',
+                                          inst.cnpj,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                {inst.status === 'inativo' && (
+                                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                                    Inativo
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {filteredPartnersForPicker.length > 0 && (
+                      <div>
+                        <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Parceiros ({filteredPartnersForPicker.length})
+                        </p>
+                        <div className="space-y-0.5">
+                          {filteredPartnersForPicker.map((partner) => {
+                            const checked = participantesIds.includes(partner.id);
+                            return (
+                              <button
+                                key={partner.id}
+                                type="button"
+                                onClick={() => toggleParticipante(partner.id)}
+                                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                  checked
+                                    ? 'bg-indigo-50 text-indigo-800'
+                                    : 'text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                      checked
+                                        ? 'border-indigo-600 bg-indigo-600 text-white'
+                                        : 'border-slate-300 bg-white'
+                                    }`}
+                                  >
+                                    {checked && <Check className="h-3 w-3" />}
+                                  </span>
+                                  <Handshake className="h-3.5 w-3.5 shrink-0 text-indigo-600/80" />
+                                  <div className="min-w-0">
+                                    <p className="truncate font-semibold">{partner.nome_fantasia}</p>
+                                    {(partner.segmento || partner.municipio_sede || partner.cnpj) && (
+                                      <p className="truncate text-[11px] text-slate-500">
+                                        {[
+                                          partner.segmento,
+                                          partner.municipio_sede
+                                            ? `${partner.municipio_sede}${
+                                                partner.uf ? `/${partner.uf}` : ''
+                                              }`
+                                            : '',
+                                          partner.cnpj,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                {partner.status === 'inativo' && (
+                                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                                    Inativo
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3 py-2">
+                <span className="text-[11px] text-slate-500">
+                  Você pode marcar quantas instituições ou parceiros forem participar juntos.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setParticipantesPickerOpen(false)}
+                  className="rounded-lg bg-[#00609e] px-3 py-1 text-xs font-semibold text-white hover:bg-[#004b7d] cursor-pointer"
+                >
+                  Concluir
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Resumo Executivo */}
         <div>
           <label className="block text-xs font-semibold text-slate-700">
@@ -838,6 +1226,34 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                 </option>
               ))}
             </select>
+
+            {(sortedInstitutions.length > 0 || sortedPartners.length > 0) && (
+              <select
+                value={filterParticipante}
+                onChange={(e) => setFilterParticipante(e.target.value)}
+                className="h-8 max-w-[190px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+              >
+                <option value="">Todos Parceiros / Inst.</option>
+                {sortedInstitutions.length > 0 && (
+                  <optgroup label="Instituições">
+                    {sortedInstitutions.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.nome_fantasia}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {sortedPartners.length > 0 && (
+                  <optgroup label="Parceiros">
+                    {sortedPartners.map((partner) => (
+                      <option key={partner.id} value={partner.id}>
+                        {partner.nome_fantasia}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            )}
           </div>
         </div>
 
@@ -924,6 +1340,50 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                         )}
                       </div>
 
+                      {((rec.participantes_ids && rec.participantes_ids.length > 0) ||
+                        (rec.participantes_nomes && rec.participantes_nomes.length > 0)) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Participantes:
+                          </span>
+                          {(rec.participantes_ids && rec.participantes_ids.length > 0
+                            ? rec.participantes_ids.map((id, idx) => {
+                                const entity = entityMap.get(id);
+                                return {
+                                  key: id,
+                                  isPartner: entity?.entity_type === 'parceiro',
+                                  name:
+                                    entity?.nome_fantasia ||
+                                    entity?.razao_social ||
+                                    rec.participantes_nomes?.[idx] ||
+                                    id,
+                                };
+                              })
+                            : (rec.participantes_nomes || []).map((name, idx) => ({
+                                key: `${name}_${idx}`,
+                                isPartner: false,
+                                name,
+                              }))
+                          ).map((item) => (
+                            <span
+                              key={item.key}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                item.isPartner
+                                  ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                                  : 'border-sky-200 bg-sky-50 text-[#00609e]'
+                              }`}
+                            >
+                              {item.isPartner ? (
+                                <Handshake className="h-3 w-3 shrink-0" />
+                              ) : (
+                                <Building2 className="h-3 w-3 shrink-0" />
+                              )}
+                              {item.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
                       {(rec.origem_carregamento || rec.caminho_drive || rec.arquivo_origem) && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-500">
                           {rec.arquivo_origem && (
@@ -986,17 +1446,37 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                       </button>
                       {canDelete &&
                         (portalUser.role === 'master_admin' ||
-                          rec.created_by_uid === portalUser.uid) && (
+                          rec.created_by_uid === portalUser.uid) &&
+                        (confirmDeleteId === rec.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingId === rec.id}
+                              onClick={() => void handleDelete(rec)}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              {deletingId === rec.id ? 'Excluindo...' : 'Confirmar'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === rec.id}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
                             disabled={deletingId === rec.id}
-                            onClick={() => void handleDelete(rec)}
+                            onClick={() => setConfirmDeleteId(rec.id)}
                             className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 cursor-pointer"
                             title="Excluir licitação"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
-                        )}
+                        ))}
                     </div>
                   </div>
 

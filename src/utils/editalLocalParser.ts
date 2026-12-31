@@ -245,7 +245,10 @@ function cleanEntityPhrase(raw: string): string {
   return raw
     .replace(/\s+/g, ' ')
     .replace(/\s*[,;:\-–—.]+\s*$/, '')
-    .replace(/\b(?:CNPJ|CPF|inscrit[oa]|sediad[oa]|torna\s+p[úu]blico|com\s+sede|atrav[ée]s|por\s+meio|faz\s+saber).*$/i, '')
+    .replace(
+      /(?:,\s*)?\b(?:CNPJ|CPF|inscrit[oa]|sediad[oa]|pessoa\s+jur[ií]dica|pessoa\b|[óo]rg[aã]o\s+p[úu]blico|torna\s+p[úu]blico|com\s+sede|atrav[ée]s|por\s+meio|faz\s+saber).*$/i,
+      ''
+    )
     .replace(/\s*[,;:\-–—.]+\s*$/, '')
     .trim();
 }

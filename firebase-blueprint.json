@@ -1076,6 +1076,8 @@
         "caminho_drive": { "type": "string", "maxLength": 500 },
         "unidade_id": { "type": "string", "maxLength": 128 },
         "unidade_nome": { "type": "string", "maxLength": 200 },
+        "participantes_ids": { "type": "array", "description": "IDs das instituições e parceiros participantes (máx. 30)." },
+        "participantes_nomes": { "type": "array", "description": "Nomes das instituições e parceiros participantes (máx. 30)." },
         "preenchido_por_ia": { "type": "boolean" },
         "observacoes": { "type": "string", "maxLength": 2000 },
         "created_by_uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
