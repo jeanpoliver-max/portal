@@ -54,6 +54,7 @@ import {
   PortalUser,
 } from '../../types/dashboard';
 import { formatCurrencyBR, formatFileSizeBR } from '../../utils/temporal';
+import { extractResumoPdfClientData } from '../../utils/editalLocalParser';
 import {
   EditalImportCompletionPayload,
   ImportEditalAiModal,
@@ -201,6 +202,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
   const [existingResumoPdfTamanho, setExistingResumoPdfTamanho] = useState<number | null>(null);
   const [existingResumoPdfPartes, setExistingResumoPdfPartes] = useState<number | null>(null);
   const [removeResumoPdf, setRemoveResumoPdf] = useState(false);
+  const [extractingResumoPdf, setExtractingResumoPdf] = useState(false);
   const [preenchidoPorIa, setPreenchidoPorIa] = useState(false);
 
   // Visualizador em tela do PDF de resumo e Modal de Compartilhamento WhatsApp
@@ -377,6 +379,76 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
     }
     setResumoPdfFile(file);
     setRemoveResumoPdf(false);
+  };
+
+  const handleExtractFromResumoPdf = async () => {
+    setExtractingResumoPdf(true);
+    try {
+      let pdfBlob: Blob | null = resumoPdfFile;
+      if (!pdfBlob && editId && existingResumoPdfNome && !removeResumoPdf) {
+        const currentRec = records.find((r) => r.id === editId);
+        if (currentRec) {
+          pdfBlob = await fetchLicitacaoResumoPdfBlob(currentRec);
+        }
+      }
+      if (!pdfBlob) {
+        onNotify('Anexe primeiro um PDF de Resumo para fazer a leitura.');
+        return;
+      }
+
+      const extracted = await extractResumoPdfClientData(pdfBlob);
+      const updatedParts: string[] = [];
+
+      if (extracted.resumoObjetivo) {
+        setResumo(extracted.resumoObjetivo);
+        updatedParts.push('resumo objetivo');
+      }
+      if (extracted.dataAbertura) {
+        setDataSessao(extracted.dataAbertura);
+        updatedParts.push('data de abertura');
+      }
+      if (extracted.dataLimiteCredenciamento) {
+        setDataLimiteCredenciamento(extracted.dataLimiteCredenciamento);
+        updatedParts.push('prazo limite/vigência');
+      }
+      if (extracted.especialidadesValores.length > 0) {
+        setEspecialidadesValores((prev) => {
+          const existingKeys = new Set(
+            prev.map((item) => item.especialidade.trim().toLowerCase())
+          );
+          const merged = [...prev];
+          for (const esp of extracted.especialidadesValores) {
+            const key = esp.especialidade.trim().toLowerCase();
+            if (!existingKeys.has(key) && merged.length < 50) {
+              existingKeys.add(key);
+              merged.push(esp);
+            }
+          }
+          return merged;
+        });
+        updatedParts.push(
+          `${extracted.especialidadesValores.length} especialidade(s) com valor`
+        );
+      }
+
+      if (updatedParts.length > 0) {
+        onNotify(
+          `PDF de resumo lido! Preenchido: ${updatedParts.join(', ')}. Revise antes de salvar.`
+        );
+      } else {
+        onNotify(
+          'O PDF foi lido, mas não encontramos datas ou valores estruturados. Revise os campos manualmente.'
+        );
+      }
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível ler o texto deste PDF (pode ser uma imagem escaneada).'
+      );
+    } finally {
+      setExtractingResumoPdf(false);
+    }
   };
 
   const handleAddDocumentoLink = () => {
@@ -1475,13 +1547,28 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                     ({formatFileSizeBR(resumoPdfFile.size)} · novo arquivo pronto para salvar)
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setResumoPdfFile(null)}
-                  className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
-                >
-                  Remover
-                </button>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={extractingResumoPdf}
+                    onClick={() => void handleExtractFromResumoPdf()}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-[#00609e]/30 bg-[#e6f2fb] px-2.5 text-[11px] font-semibold text-[#00609e] hover:bg-[#d5eaf8] disabled:opacity-60 cursor-pointer"
+                  >
+                    {extractingResumoPdf ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3 w-3" />
+                    )}
+                    {extractingResumoPdf ? 'Lendo PDF...' : 'Preencher resumo, datas e valores'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResumoPdfFile(null)}
+                    className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
+                  >
+                    Remover
+                  </button>
+                </div>
               </div>
             ) : existingResumoPdfNome && !removeResumoPdf ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs">
@@ -1496,13 +1583,30 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
                     </span>
                   ) : null}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setRemoveResumoPdf(true)}
-                  className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
-                >
-                  Remover PDF ao salvar
-                </button>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {editId && (
+                    <button
+                      type="button"
+                      disabled={extractingResumoPdf}
+                      onClick={() => void handleExtractFromResumoPdf()}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#00609e]/30 bg-[#e6f2fb] px-2.5 text-[11px] font-semibold text-[#00609e] hover:bg-[#d5eaf8] disabled:opacity-60 cursor-pointer"
+                    >
+                      {extractingResumoPdf ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      {extractingResumoPdf ? 'Lendo PDF...' : 'Ler resumo, datas e valores'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setRemoveResumoPdf(true)}
+                    className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
+                  >
+                    Remover PDF ao salvar
+                  </button>
+                </div>
               </div>
             ) : removeResumoPdf ? (
               <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">

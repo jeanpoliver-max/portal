@@ -325,29 +325,59 @@ export const PublicLicitacaoSharePage: React.FC<PublicLicitacaoSharePageProps> =
 
         {/* Corpo de cartões empilhados */}
         <main className="space-y-3.5 px-3.5 pt-4 sm:px-0">
-          {/* Destaque imediato do Prazo Limite de Credenciamento */}
-          {share.data_limite_credenciamento && (
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eef5fb] text-[#00609e]">
-                    <CalendarCheck2 className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Data limite para credenciamento
-                    </p>
-                    <p className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
-                      {formatDateTimePtBr(share.data_limite_credenciamento)}
-                    </p>
-                  </div>
-                </div>
+          {/* Destaque imediato: Abertura e Vigência / Prazo Limite */}
+          {(share.data_sessao || share.data_limite_credenciamento) && (
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Datas Importantes do Edital
+                </p>
                 {deadlineBadge && (
                   <span
                     className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${deadlineBadge.toneClass}`}
                   >
                     {deadlineBadge.label}
                   </span>
+                )}
+              </div>
+
+              <div
+                className={`grid gap-3 ${
+                  share.data_sessao && share.data_limite_credenciamento
+                    ? 'grid-cols-1 sm:grid-cols-2'
+                    : 'grid-cols-1'
+                }`}
+              >
+                {share.data_sessao && (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e6f2fb] text-[#00609e]">
+                      <CalendarClock className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        Abertura do edital / credenciamento
+                      </p>
+                      <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-900">
+                        {formatDateTimePtBr(share.data_sessao)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {share.data_limite_credenciamento && (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                      <CalendarCheck2 className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-emerald-800">
+                        Prazo limite / Vigência
+                      </p>
+                      <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-900">
+                        {formatDateTimePtBr(share.data_limite_credenciamento)}
+                      </p>
+                    </div>
+                  </div>
                 )}
               </div>
             </section>

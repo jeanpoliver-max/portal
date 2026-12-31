@@ -4,6 +4,7 @@ import {
 } from '../services/licitacoes';
 import {
   LicitacaoAiExtractionResult,
+  LicitacaoEspecialidadeValor,
   LicitacaoModalidade,
 } from '../types/dashboard';
 
@@ -254,11 +255,11 @@ function cleanEntityPhrase(raw: string): string {
 }
 
 /**
- * Extrai texto de um arquivo PDF diretamente no navegador (100% client-side, zero servidor).
+ * Extrai texto de um Blob ou File PDF diretamente no navegador (100% client-side, zero servidor).
  * Carrega pdfjs-dist sob demanda para não pesar o carregamento inicial do portal.
  */
-export async function extractTextFromPdfFile(
-  file: File,
+export async function extractTextFromPdfBlob(
+  blob: Blob,
   maxPages = MAX_LOCAL_PDF_PAGES
 ): Promise<PdfTextExtractionResult> {
   const [pdfjsLib, workerMod] = await Promise.all([
@@ -268,7 +269,7 @@ export async function extractTextFromPdfFile(
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
 
-  const buffer = await file.arrayBuffer();
+  const buffer = await blob.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(buffer),
     useSystemFonts: true,
@@ -324,6 +325,13 @@ export async function extractTextFromPdfFile(
   } finally {
     await loadingTask.destroy();
   }
+}
+
+export async function extractTextFromPdfFile(
+  file: File,
+  maxPages = MAX_LOCAL_PDF_PAGES
+): Promise<PdfTextExtractionResult> {
+  return extractTextFromPdfBlob(file, maxPages);
 }
 
 function detectModalidadeFromText(headerText: string): LicitacaoModalidade {
@@ -783,3 +791,282 @@ export function parseEditalJsonFromAi(rawInput: string): LicitacaoAiExtractionRe
     resumo,
   };
 }
+
+export interface ResumoPdfClientExtraction {
+  pageCount: number;
+  rawText: string;
+  resumoObjetivo: string;
+  destaquesWhatsapp: string[];
+  dataAbertura: string; // YYYY-MM-DDTHH:mm ou ""
+  dataLimiteCredenciamento: string; // YYYY-MM-DD ou YYYY-MM-DDTHH:mm ou ""
+  vigenciaTexto: string;
+  especialidadesValores: LicitacaoEspecialidadeValor[];
+}
+
+function parseBrDateMatch(
+  dayRaw: string,
+  monthRaw: string,
+  yearRaw: string,
+  hourRaw?: string,
+  minuteRaw?: string
+): { isoDate: string; isoDateTime: string } | null {
+  const dayNum = Number(dayRaw);
+  const monthNum = Number(monthRaw);
+  const yearNum = Number(yearRaw);
+  if (
+    !Number.isFinite(dayNum) ||
+    !Number.isFinite(monthNum) ||
+    !Number.isFinite(yearNum) ||
+    dayNum < 1 ||
+    dayNum > 31 ||
+    monthNum < 1 ||
+    monthNum > 12 ||
+    yearNum < 2020 ||
+    yearNum > 2040
+  ) {
+    return null;
+  }
+  const isoDate = `${String(yearNum)}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+  const hour = hourRaw ? String(Math.min(23, Math.max(0, Number(hourRaw)))).padStart(2, '0') : '09';
+  const minute = minuteRaw ? String(Math.min(59, Math.max(0, Number(minuteRaw)))).padStart(2, '0') : '00';
+  return {
+    isoDate,
+    isoDateTime: `${isoDate}T${hour}:${minute}`,
+  };
+}
+
+function extractDateFromLine(line: string): { isoDate: string; isoDateTime: string; hasTime: boolean } | null {
+  const br = line.match(
+    /(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2})(?:[^\d]{1,18}?(\d{1,2})(?:[:hH](\d{2})|h\b))?/
+  );
+  if (br) {
+    const parsed = parseBrDateMatch(br[1], br[2], br[3], br[4], br[5]);
+    if (parsed) return { ...parsed, hasTime: Boolean(br[4]) };
+  }
+  const ext = stripAccents(line)
+    .toLowerCase()
+    .match(
+      /(\d{1,2})\s+de\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(20\d{2})/
+    );
+  if (ext) {
+    const month = MONTHS_PT[ext[2]];
+    if (month) {
+      const parsed = parseBrDateMatch(ext[1], month, ext[3]);
+      if (parsed) return { ...parsed, hasTime: false };
+    }
+  }
+  return null;
+}
+
+function detectUnidadeValorFromContext(lineNorm: string, hasHourContext: boolean): string {
+  if (/plant[aã]o\s*24|24\s*h\b|24\s*horas/i.test(lineNorm)) return 'plantão 24h';
+  if (/plant[aã]o\s*12|12\s*h\b|12\s*horas/i.test(lineNorm)) return 'plantão 12h';
+  if (/consulta/i.test(lineNorm)) return 'consulta';
+  if (/procedimento|exame|laudo|cirurgia/i.test(lineNorm)) return 'procedimento';
+  if (/mensal|\/m[eê]s|\bmes\b/i.test(lineNorm)) return 'mensal';
+  if (/\/h\b|por\s+hora|valor\s*hora|\bhora\b|horas\b/i.test(lineNorm)) return 'por hora';
+  return hasHourContext ? 'por hora' : 'valor fixo';
+}
+
+function extractEspecialidadesFromResumoLines(lines: string[]): LicitacaoEspecialidadeValor[] {
+  const result: LicitacaoEspecialidadeValor[] = [];
+  const seen = new Set<string>();
+  const globalTextNorm = stripAccents(lines.join(' ')).toLowerCase();
+  const hasHourContext = /valor\s*(?:da\s*)?hora|r\$\s*\/?\s*h|por\s+hora|plant[aã]o/i.test(
+    globalTextNorm
+  );
+
+  const ignoredTerms =
+    /\b(valor\s+total|valor\s+global|valor\s+estimado|total\s+geral|subtotal|orcamento|dotacao|recurso|verba|teto\s+global|valor\s+anual|valor\s+mensal\s+total|pagina\s+\d)\b/i;
+
+  for (let i = 0; i < lines.length && result.length < 30; i += 1) {
+    const rawLine = lines[i].replace(/\s+/g, ' ').trim();
+    if (!rawLine || rawLine.length < 6) continue;
+
+    const currencyMatch = rawLine.match(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/i);
+    if (!currencyMatch) continue;
+
+    const lineNorm = stripAccents(rawLine).toLowerCase();
+    if (ignoredTerms.test(lineNorm)) continue;
+
+    const valorNum = normalizeValorEstimado(currencyMatch[1]);
+    if (valorNum === null || valorNum <= 0 || valorNum > 500_000) continue;
+
+    const idxCurrency = rawLine.indexOf(currencyMatch[0]);
+    const beforeCurrency = rawLine.slice(0, idxCurrency);
+    const afterCurrency = rawLine.slice(idxCurrency + currencyMatch[0].length);
+
+    const cleanedName = beforeCurrency
+      .replace(/^(?:[\-\u2022\u25AA\u25CF*]+|\d{1,2}[.)\-]\s*|item\s*\d+\s*[:\-–—.]?\s*|lote\s*\d+\s*[:\-–—.]?\s*)/i, '')
+      .replace(/\s*(?:valor\s*(?:hora|unitario|pago|plantao|da\s*hora)?|r\$)\s*[:\-–—]*\s*$/i, '')
+      .replace(/[\s:\-–—|•]+$/, '')
+      .trim();
+
+    if (cleanedName.length < 3 || cleanedName.length > 140) continue;
+    if (/^\d+([.,/\-]\d+)*$/.test(cleanedName)) continue;
+
+    const dedupeKey = stripAccents(cleanedName).toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const unidade = detectUnidadeValorFromContext(lineNorm, hasHourContext);
+    const obsClean = afterCurrency
+      .replace(/^(?:\s*[/\-–—:|]\s*(?:hora|h|por\s+hora|plant[aã]o\s*(?:12h|24h)?|consulta|mensal|procedimento|unidade)\b)/i, '')
+      .replace(/^[\s:\-–—|,/()]+/, '')
+      .replace(/[\s)]+$/, '')
+      .trim()
+      .slice(0, 160);
+
+    result.push({
+      id: `esp_pdf_${i + 1}_${Math.random().toString(36).slice(2, 6)}`,
+      especialidade: cleanedName.slice(0, 160),
+      valor_hora: valorNum,
+      unidade_valor: unidade,
+      observacao: obsClean,
+    });
+  }
+
+  return result;
+}
+
+export function parseResumoPdfTextForClient(
+  rawText: string,
+  pageCount = 1
+): ResumoPdfClientExtraction {
+  const rawLines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => {
+      if (!l) return false;
+      if (/^p[aá]gina\s+\d+(?:\s*(?:de|\/)\s*\d+)?$/i.test(l)) return false;
+      if (/^\d+\s*\/\s*\d+$/.test(l)) return false;
+      return true;
+    });
+
+  let dataAbertura = '';
+  let dataLimiteCredenciamento = '';
+  let vigenciaTexto = '';
+  let objetoLinha = '';
+
+  for (const line of rawLines) {
+    const norm = stripAccents(line).toLowerCase();
+
+    // Faixa de datas: "de DD/MM/AAAA a/até DD/MM/AAAA"
+    const rangeMatch = line.match(
+      /(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2})\s*(?:a|at[ée]|-|–)\s*(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2})/i
+    );
+    if (
+      rangeMatch &&
+      /(credenciamento|vigenc|vigente|edital|inscric|recebimento|prazo|periodo|validade)/i.test(
+        norm
+      )
+    ) {
+      const startParsed = parseBrDateMatch(rangeMatch[1], rangeMatch[2], rangeMatch[3]);
+      const endParsed = parseBrDateMatch(rangeMatch[4], rangeMatch[5], rangeMatch[6]);
+      if (startParsed && !dataAbertura) {
+        dataAbertura = startParsed.isoDateTime;
+      }
+      if (endParsed && !dataLimiteCredenciamento) {
+        dataLimiteCredenciamento = endParsed.isoDate;
+      }
+      if (!vigenciaTexto && /(vigenc|vigente|prazo|credenciamento|periodo)/i.test(norm)) {
+        vigenciaTexto = line.slice(0, 160);
+      }
+    }
+
+    // Data de abertura do edital / credenciamento / sessão
+    if (
+      !dataAbertura &&
+      /(abertura|inicio\s+d[oa]\s+(?:credenciamento|edital|recebimento|inscric|sessao)|data\s+d[oa]\s+(?:sessao|abertura|credenciamento|certame|disputa)|sessao\s+publica|a\s+partir\s+de)/i.test(
+        norm
+      )
+    ) {
+      const found = extractDateFromLine(line);
+      if (found) {
+        dataAbertura = found.isoDateTime;
+      }
+    }
+
+    // Data limite / encerramento / vigência até
+    if (
+      !dataLimiteCredenciamento &&
+      /(data\s+limite|prazo\s+limite|limite\s+(?:para\s+)?(?:credenciamento|inscric|entrega|envio)|encerramento|termino|vigente\s+ate|valido\s+ate|fim\s+d[oa]\s+(?:credenciamento|vigenc|prazo)|recebimento\s+ate|ate\s+(?:o\s+dia\s+)?\d{1,2}\/)/i.test(
+        norm
+      )
+    ) {
+      const found = extractDateFromLine(line);
+      if (found) {
+        dataLimiteCredenciamento = found.hasTime ? found.isoDateTime : found.isoDate;
+      }
+    }
+
+    // Texto de vigência (ex.: "Vigência: 12 meses" ou "Prazo de vigência...")
+    if (
+      !vigenciaTexto &&
+      /(vigenc|vigente|prazo\s+de\s+(?:vigencia|execucao|contrato|credenciamento)|validade\s+do\s+(?:edital|credenciamento))/i.test(
+        norm
+      ) &&
+      line.length >= 10
+    ) {
+      vigenciaTexto = line.slice(0, 160);
+    }
+
+    // Linha de objeto
+    if (
+      !objetoLinha &&
+      /^(?:\d+[.)\-]\s*)?(?:objeto|resumo\s+do\s+objeto|finalidade)\s*[:\-–—]/i.test(norm)
+    ) {
+      const cleanedObj = line
+        .replace(/^(?:\d+[.)\-]\s*)?(?:objeto|resumo\s+do\s+objeto|finalidade)\s*[:\-–—]\s*/i, '')
+        .trim();
+      if (cleanedObj.length >= 12) {
+        objetoLinha = cleanedObj.slice(0, 260);
+      }
+    }
+  }
+
+  const especialidadesValores = extractEspecialidadesFromResumoLines(rawLines);
+
+  // Monta resumo objetivo preservando a clareza do PDF de 1-2 páginas
+  const resumoObjetivo = rawLines.join('\n').slice(0, 2800).trim();
+
+  // Seleciona destaques curtos e objetivos para a mensagem do WhatsApp
+  const destaquesWhatsapp: string[] = [];
+  if (objetoLinha) {
+    destaquesWhatsapp.push(`Objeto: ${objetoLinha}`);
+  } else {
+    // Pega as primeiras linhas descritivas (evitando títulos soltos muito curtos)
+    const descriptive = rawLines.filter(
+      (l) =>
+        l.length >= 25 &&
+        !/R\$\s*\d/.test(l) &&
+        !/(abertura|data\s+limite|prazo\s+limite|encerramento)/i.test(stripAccents(l))
+    );
+    if (descriptive.length > 0) {
+      destaquesWhatsapp.push(descriptive.slice(0, 2).join(' ').slice(0, 240));
+    }
+  }
+
+  if (vigenciaTexto) {
+    destaquesWhatsapp.push(vigenciaTexto);
+  }
+
+  return {
+    pageCount,
+    rawText,
+    resumoObjetivo,
+    destaquesWhatsapp,
+    dataAbertura,
+    dataLimiteCredenciamento,
+    vigenciaTexto,
+    especialidadesValores,
+  };
+}
+
+export async function extractResumoPdfClientData(
+  pdfBlobOrFile: Blob
+): Promise<ResumoPdfClientExtraction> {
+  const { text, pageCount } = await extractTextFromPdfBlob(pdfBlobOrFile, 6);
+  return parseResumoPdfTextForClient(text, pageCount);
+}
+

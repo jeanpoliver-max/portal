@@ -253,6 +253,13 @@ function formatDatePtBrSimple(raw: string): string {
   return `${m[3]}/${m[2]}/${m[1]}${timePart}`;
 }
 
+function formatCurrencyInline(val: number): string {
+  return val.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
 export function buildClientWhatsappShareMessage(
   info: {
     numero_edital: string;
@@ -263,6 +270,10 @@ export function buildClientWhatsappShareMessage(
     data_sessao?: string;
     data_limite_credenciamento?: string;
     destinatario_nome?: string;
+    vigencia_texto?: string;
+    destaques_pdf?: string[];
+    especialidades_valores?: LicitacaoEspecialidadeValor[];
+    resumo?: string;
   },
   shareUrl: string
 ): string {
@@ -273,19 +284,63 @@ export function buildClientWhatsappShareMessage(
     ? `Edital ${info.numero_edital}`
     : info.modalidade || 'Edital de Licitação';
   const local = [info.municipio, info.estado].filter(Boolean).join('/');
+
   const linhas: string[] = [
     saudacao,
     '',
     `Segue o resumo do *${tituloEdital}* para sua validação:`,
   ];
+
   if (info.orgao) linhas.push(`• *Órgão:* ${info.orgao}`);
   if (local) linhas.push(`• *Local:* ${local}`);
-  if (info.data_limite_credenciamento) {
-    linhas.push(`• *Prazo limite credenciamento:* ${formatDatePtBrSimple(info.data_limite_credenciamento)}`);
-  } else if (info.data_sessao) {
-    linhas.push(`• *Data / Sessão:* ${formatDatePtBrSimple(info.data_sessao)}`);
+
+  if (info.data_sessao) {
+    linhas.push(`• *Abertura / Credenciamento:* ${formatDatePtBrSimple(info.data_sessao)}`);
   }
-  linhas.push('', 'Acesse valores por especialidade, resumo e PDF no link abaixo:', shareUrl);
+  if (info.data_limite_credenciamento) {
+    linhas.push(
+      `• *Prazo limite / Vigência:* ${formatDatePtBrSimple(info.data_limite_credenciamento)}`
+    );
+  }
+  if (
+    info.vigencia_texto &&
+    (!info.data_limite_credenciamento ||
+      !info.vigencia_texto.includes(formatDatePtBrSimple(info.data_limite_credenciamento).slice(0, 10)))
+  ) {
+    linhas.push(`• *Vigência:* ${info.vigencia_texto.replace(/^vig[êe]ncia\s*[:\-–—]\s*/i, '')}`);
+  }
+
+  const destaquesLimpos = (info.destaques_pdf || [])
+    .map((d) => d.trim())
+    .filter((d) => d && d !== info.vigencia_texto?.trim())
+    .slice(0, 2);
+
+  if (destaquesLimpos.length > 0) {
+    linhas.push('');
+    destaquesLimpos.forEach((d) => {
+      linhas.push(d.startsWith('Objeto:') ? `*${d.slice(0, 7)}*${d.slice(7)}` : d);
+    });
+  } else if (info.resumo?.trim()) {
+    const firstChunk = info.resumo.replace(/\s+/g, ' ').trim().slice(0, 220);
+    linhas.push('', `*Resumo:* ${firstChunk}${info.resumo.trim().length > 220 ? '...' : ''}`);
+  }
+
+  const esps = (info.especialidades_valores || []).filter((e) => e.especialidade);
+  if (esps.length > 0) {
+    linhas.push('', '*Valores de referência:*');
+    esps.slice(0, 4).forEach((e) => {
+      const valorTxt =
+        e.valor_hora !== null
+          ? `${formatCurrencyInline(e.valor_hora)}${e.unidade_valor ? ` (${e.unidade_valor})` : ''}`
+          : 'A definir';
+      linhas.push(`• ${e.especialidade}: *${valorTxt}*`);
+    });
+    if (esps.length > 4) {
+      linhas.push(`• _+ ${esps.length - 4} especialidades no link abaixo_`);
+    }
+  }
+
+  linhas.push('', 'Confira todos os detalhes e baixe o PDF de resumo pelo link:', shareUrl);
   return linhas.join('\n');
 }
 
@@ -757,6 +812,12 @@ export interface PublishLicitacaoShareOptions {
   destinatarioNome?: string;
   whatsappContato?: string;
   permitirDownloadPdf: boolean;
+  overrides?: {
+    data_sessao?: string;
+    data_limite_credenciamento?: string;
+    resumo?: string;
+    especialidades_valores?: LicitacaoEspecialidadeValor[];
+  };
 }
 
 export async function publishLicitacaoShareLink(
@@ -781,6 +842,22 @@ export async function publishLicitacaoShareLink(
   );
   const permitir_download_pdf = Boolean(options.permitirDownloadPdf && hasInternalPdf);
 
+  const effectiveDataSessao = normalizeDataSessao(
+    options.overrides?.data_sessao || record.data_sessao
+  );
+  const effectiveDataLimite = normalizeDataLimiteCredenciamento(
+    options.overrides?.data_limite_credenciamento || record.data_limite_credenciamento
+  );
+  const effectiveResumo = clampStr(
+    options.overrides?.resumo !== undefined ? options.overrides.resumo : record.resumo,
+    6000
+  );
+  const effectiveEspecialidades = sanitizeEspecialidadesValores(
+    options.overrides?.especialidades_valores && options.overrides.especialidades_valores.length > 0
+      ? options.overrides.especialidades_valores
+      : record.especialidades_valores
+  );
+
   const shareDataBase = {
     ativo: true,
     numero_edital: clampStr(record.numero_edital, 120),
@@ -790,13 +867,11 @@ export async function publishLicitacaoShareLink(
     modalidade: (LICITACAO_MODALIDADES as readonly string[]).includes(record.modalidade)
       ? record.modalidade
       : ('Outro' as LicitacaoModalidade),
-    data_sessao: normalizeDataSessao(record.data_sessao),
-    data_limite_credenciamento: normalizeDataLimiteCredenciamento(
-      record.data_limite_credenciamento
-    ),
+    data_sessao: effectiveDataSessao,
+    data_limite_credenciamento: effectiveDataLimite,
     valor_estimado: normalizeValor(record.valor_estimado),
-    resumo: clampStr(record.resumo, 6000),
-    especialidades_valores: sanitizeEspecialidadesValores(record.especialidades_valores),
+    resumo: effectiveResumo,
+    especialidades_valores: effectiveEspecialidades,
     whatsapp_contato: whatsappClean,
     destinatario_nome,
     permitir_download_pdf,
