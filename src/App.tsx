@@ -4,15 +4,12 @@ import {
   Activity,
   AlertOctagon,
   ArrowLeftRight,
-  Briefcase,
-  Building2,
   CalendarClock,
   ClipboardList,
   FileText,
-  Gavel,
   GraduationCap,
-  KeyRound,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Menu,
   MessageSquareHeart,
@@ -21,11 +18,11 @@ import {
   Stamp,
   Stethoscope,
   UserCheck,
-  Users,
   X,
 } from 'lucide-react';
 import { FilterBar } from './components/FilterBar';
 import { LoginScreen } from './components/LoginScreen';
+import { HubModuleId, PortalHomeHub } from './components/PortalHomeHub';
 import { PUBLIC_TOPICS, PublicDashboard } from './components/PublicDashboard';
 import { UnitSelectorView } from './components/UnitSelectorView';
 
@@ -184,8 +181,8 @@ export default function App() {
   const [showLgpdRoute, setShowLgpdRoute] = useState<boolean>(() => isLgpdUrl());
 
   const [activeView, setActiveView] = useState<
-    'portal' | 'admin' | 'master_access' | 'institutions' | 'partners' | 'radar' | 'licitacoes'
-  >('portal');
+    'home' | 'portal' | 'admin' | 'master_access' | 'institutions' | 'partners' | 'radar' | 'licitacoes'
+  >('home');
   const [masterInitialSubTab, setMasterInitialSubTab] = useState<'usuarios' | 'auditoria'>(
     'usuarios'
   );
@@ -362,6 +359,7 @@ export default function App() {
         if (urlUnit && loadedUnits.some((u) => u.id === urlUnit)) {
           setSelectedUnitId(urlUnit);
           setAdminUnitId(urlUnit);
+          setActiveView('portal');
           immediateHydrateUnit = loadedUnits.find((u) => u.id === urlUnit);
         } else if (loadedUnits.length > 0) {
           setAdminUnitId((prev) =>
@@ -479,7 +477,7 @@ export default function App() {
           setPortalUser(null);
           setStore({ version: 2, units: [] });
           setSelectedUnitId(null);
-          setActiveView('portal');
+          setActiveView('home');
           if (res.reason === 'email_unverified') {
             setPendingEmailVerifyUser(firebaseUser);
           } else {
@@ -516,7 +514,7 @@ export default function App() {
         hydratingPromisesRef.current.clear();
         setHydratedUnitIds([]);
         setSelectedUnitId(null);
-        setActiveView('portal');
+        setActiveView('home');
         lastLoggedPageRef.current = '';
         setAuthChecking(false);
         return;
@@ -550,7 +548,7 @@ export default function App() {
       hydratingPromisesRef.current.clear();
       setHydratedUnitIds([]);
       setSelectedUnitId(null);
-      setActiveView('portal');
+      setActiveView('home');
       setBlockedMessage(
         expiredNow
           ? 'O prazo de validade do seu acesso expirou durante a sessão. Solicite renovação ao Master Admin.'
@@ -586,7 +584,7 @@ export default function App() {
     setPendingEmailVerifyUser(null);
     setStore({ version: 2, units: [] });
     setSelectedUnitId(null);
-    setActiveView('portal');
+    setActiveView('home');
     lastLoggedPageRef.current = '';
     updateUrlUnitParam(null);
   }, [portalUser, selectedUnitId]);
@@ -608,6 +606,8 @@ export default function App() {
 
     const viewKey = showLgpdRoute
       ? '/lgpd'
+      : activeView === 'home'
+      ? '/inicio'
       : activeView === 'institutions'
       ? '/instituicoes'
       : activeView === 'partners'
@@ -639,6 +639,8 @@ export default function App() {
       target_project_or_unit: targetUnitLabel,
       target_entity: showLgpdRoute
         ? 'lgpd'
+        : activeView === 'home'
+        ? 'central_modulos'
         : activeView === 'licitacoes'
         ? 'licitacoes'
         : activeView === 'master_access'
@@ -882,6 +884,46 @@ export default function App() {
     updateUrlUnitParam(null);
     setActiveView('portal');
     setMobileNavOpen(false);
+  };
+
+  const handleBackToHomeHub = () => {
+    setSelectedUnitId(null);
+    updateUrlUnitParam(null);
+    setActiveView('home');
+    setMobileNavOpen(false);
+  };
+
+  const handleOpenHubModule = (moduleId: HubModuleId) => {
+    if (!enforceActiveSessionOrLogout()) return;
+    setMobileNavOpen(false);
+    switch (moduleId) {
+      case 'unidades':
+        setSelectedUnitId(null);
+        updateUrlUnitParam(null);
+        setActiveView('portal');
+        return;
+      case 'radar':
+        setActiveView('radar');
+        return;
+      case 'institutions':
+        if (canOpenInstitutions) setActiveView('institutions');
+        return;
+      case 'partners':
+        if (canOpenInstitutions) setActiveView('partners');
+        return;
+      case 'licitacoes':
+        if (canOpenLicitacoes) setActiveView('licitacoes');
+        return;
+      case 'admin':
+        handleOpenAdmin('indicadores_meta');
+        return;
+      case 'master_access':
+        if (canOpenMasterAccess) {
+          setMasterInitialSubTab('usuarios');
+          setActiveView('master_access');
+        }
+        return;
+    }
   };
 
   const handleUpdateAdminUnitDb = useCallback(
@@ -1431,14 +1473,34 @@ export default function App() {
                 </div>
               );
             })()}
-            <button
-              type="button"
-              onClick={handleBackToUnitSelector}
-              className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-[#00609e] transition-colors hover:bg-slate-100 cursor-pointer"
-            >
-              <ArrowLeftRight className="h-3 w-3" />
-              Trocar Unidade
-            </button>
+            <div className="mt-3 space-y-1.5">
+              <button
+                type="button"
+                onClick={handleBackToUnitSelector}
+                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-[#00609e] transition-colors hover:bg-slate-100 cursor-pointer"
+              >
+                <ArrowLeftRight className="h-3 w-3" />
+                Trocar Unidade
+              </button>
+              {canUserOpenAdminArea(portalUser, activePublicUnit.id) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!enforceActiveSessionOrLogout()) return;
+                    setAdminUnitId(activePublicUnit.id);
+                    setAdminInitialTab(
+                      effectiveActiveTopic === 'contratos' ? 'contratos' : 'indicadores_meta'
+                    );
+                    setActiveView('admin');
+                    setMobileNavOpen(false);
+                  }}
+                  className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#1e3a8a]/25 bg-[#eef2fb] px-2.5 text-[11px] font-semibold text-[#1e3a8a] transition-colors hover:bg-[#dfe7f7] cursor-pointer"
+                >
+                  <ShieldCheck className="h-3 w-3" />
+                  Operação desta Unidade
+                </button>
+              )}
+            </div>
           </div>
 
           <nav aria-label="Tópicos do Painel" className="space-y-1 p-3">
@@ -1571,11 +1633,11 @@ export default function App() {
 
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar (Responsive header with Hêmera blue tonal identity per module — zero overlap) */}
+        {/* Top Bar (Clean 3-zone header: Brand/Breadcrumb — Contextual Action — Account) */}
         <header
-          className={`sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 ${headerAccentBorder} bg-white/95 backdrop-blur-xs px-4 sm:px-6 lg:px-6`}
+          className={`sticky top-0 z-30 flex min-h-14 items-center justify-between gap-4 py-2 ${headerAccentBorder} bg-white/95 backdrop-blur-xs px-4 sm:px-6`}
         >
-          <div className="flex min-w-0 shrink-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             {showUnitDashboardSidebar && (
               <button
                 type="button"
@@ -1589,25 +1651,24 @@ export default function App() {
             <div className="flex min-w-0 items-center gap-2 text-sm">
               <button
                 type="button"
-                onClick={handleBackToUnitSelector}
+                onClick={handleBackToHomeHub}
                 className="font-display font-bold text-slate-900 whitespace-nowrap shrink-0 hover:text-[#00609e] cursor-pointer"
+                title="Voltar à Central de Módulos"
               >
                 Hêmera Gestão
               </button>
               <span
                 aria-hidden="true"
-                className={`text-slate-300 ${showUnitDashboardSidebar ? 'hidden 2xl:inline' : 'hidden sm:inline'}`}
+                className="hidden text-slate-300 sm:inline"
               >
                 /
               </span>
               <span
-                className={`truncate font-semibold ${activeBreadcrumbAccent} ${
-                  showUnitDashboardSidebar
-                    ? 'hidden max-w-[220px] 2xl:inline'
-                    : 'hidden max-w-[240px] sm:inline xl:max-w-[320px]'
-                }`}
+                className={`hidden truncate font-semibold sm:inline max-w-[260px] md:max-w-[380px] ${activeBreadcrumbAccent}`}
               >
-                {activeView === 'institutions'
+                {activeView === 'home'
+                  ? 'Central de Módulos'
+                  : activeView === 'institutions'
                   ? 'Instituições'
                   : activeView === 'partners'
                   ? 'Clientes e Parceiros'
@@ -1617,175 +1678,54 @@ export default function App() {
                   ? 'Radar de Vigências e Prazos'
                   : activeView === 'master_access'
                   ? portalUser.role === 'master_admin'
-                    ? 'Cadastro Master de Acesso e Auditoria'
-                    : 'Pré-Cadastro Delegado de Acessos'
+                    ? 'Cadastro Master e Auditoria'
+                    : 'Delegação de Acessos'
                   : activeView === 'admin' && activeAdminUnit
-                  ? `Operação do Projeto · ${activeAdminUnit.unidade.nome}`
+                  ? `Operação · ${activeAdminUnit.unidade.nome}`
                   : selectedUnitId && activePublicUnit
                   ? `${activePublicUnit.unidade.nome} · ${activeTopicMeta.label}`
-                  : 'Seleção de Unidades'}
+                  : 'Unidades e Projetos'}
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={handleBackToUnitSelector}
-              className={`hidden h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer sm:inline-flex ${
-                activeView === 'portal'
-                  ? 'bg-[#00609e] text-white shadow-xs'
-                  : 'border border-[#00609e]/30 bg-[#e6f2fb] text-[#00609e] hover:bg-[#d5eaf8]'
-              }`}
-              title="Unidades, Projetos e Prospects"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
-              Unidades
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!enforceActiveSessionOrLogout()) return;
-                setActiveView(activeView === 'radar' ? 'portal' : 'radar');
-                setMobileNavOpen(false);
-              }}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'radar'
-                  ? 'bg-[#0277bd] text-white shadow-xs'
-                  : 'border border-[#0277bd]/30 bg-[#e0f3fe] text-[#0277bd] hover:bg-[#cae9fc]'
-              }`}
-              title="Visão consolidada de vencimentos e prazos"
-            >
-              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Radar de Prazos</span>
-            </button>
-
-            {canOpenInstitutions && (
-              <>
+          <div className="flex items-center justify-end gap-2 shrink-0">
+            {showUnitDashboardSidebar &&
+              activePublicUnit &&
+              canUserOpenAdminArea(portalUser, activePublicUnit.id) && (
                 <button
                   type="button"
                   onClick={() => {
                     if (!enforceActiveSessionOrLogout()) return;
-                    setActiveView(activeView === 'institutions' ? 'portal' : 'institutions');
+                    setAdminUnitId(activePublicUnit.id);
+                    setAdminInitialTab(
+                      effectiveActiveTopic === 'contratos' ? 'contratos' : 'indicadores_meta'
+                    );
+                    setActiveView('admin');
                     setMobileNavOpen(false);
                   }}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeView === 'institutions'
-                      ? 'bg-[#1d4ed8] text-white shadow-xs'
-                      : 'border border-[#1d4ed8]/30 bg-[#e0ecff] text-[#1d4ed8] hover:bg-[#cfe0fe]'
-                  }`}
+                  className="hidden h-8 items-center gap-1.5 rounded-lg border border-[#1e3a8a]/30 bg-[#e0e7f6] px-3 text-xs font-semibold text-[#1e3a8a] transition-colors hover:bg-[#cdd8f0] whitespace-nowrap shrink-0 cursor-pointer md:inline-flex"
+                  title="Gerenciar dados e lançamentos desta unidade"
                 >
-                  <Building2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Instituições</span>
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  Operação da Unidade
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!enforceActiveSessionOrLogout()) return;
-                    setActiveView(activeView === 'partners' ? 'portal' : 'partners');
-                    setMobileNavOpen(false);
-                  }}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeView === 'partners'
-                      ? 'bg-[#0e7490] text-white shadow-xs'
-                      : 'border border-[#0e7490]/35 bg-[#d5f3f7] text-[#0e7490] hover:bg-[#bdeaf0]'
-                  }`}
-                >
-                  <Briefcase className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Clientes e Parceiros</span>
-                </button>
-              </>
-            )}
+              )}
 
-            {canOpenLicitacoes && (
+            {activeView !== 'home' && (
               <button
                 type="button"
-                onClick={() => {
-                  if (!enforceActiveSessionOrLogout()) return;
-                  setActiveView(activeView === 'licitacoes' ? 'portal' : 'licitacoes');
-                  setMobileNavOpen(false);
-                }}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeView === 'licitacoes'
-                    ? 'bg-[#0F4C5C] text-white shadow-xs'
-                    : 'border border-[#0F4C5C]/30 bg-[#e2f1f3] text-[#0F4C5C] hover:bg-[#cfe7ea]'
-                }`}
-                title="Módulo independente de Licitações e Editais"
+                onClick={handleBackToHomeHub}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00609e]/30 bg-[#e6f2fb] px-3 text-xs font-semibold text-[#00609e] transition-colors hover:bg-[#d5eaf8] whitespace-nowrap shrink-0 cursor-pointer"
+                title="Voltar para a tela inicial de módulos"
               >
-                <Gavel className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">Licitações</span>
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                <span>Módulos</span>
               </button>
             )}
 
-            {canOpenAdminFromHeader && activeAdminUnit && (
-              <button
-                type="button"
-                onClick={() =>
-                  handleOpenAdmin(
-                    effectiveActiveTopic === 'contratos' ? 'contratos' : 'indicadores_meta'
-                  )
-                }
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeView === 'admin'
-                    ? 'bg-[#1e3a8a] text-white shadow-xs'
-                    : 'border border-[#1e3a8a]/30 bg-[#e0e7f6] text-[#1e3a8a] hover:bg-[#cdd8f0]'
-                }`}
-                title="Operação / Lançamentos"
-              >
-                {activeView === 'admin' ? (
-                  <>
-                    <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
-                    Operação (Ativa)
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Operação
-                      <span className={showUnitDashboardSidebar ? 'hidden 2xl:inline' : 'hidden xl:inline'}>
-                        {' '}/ Lançamentos
-                      </span>
-                    </span>
-                  </>
-                )}
-              </button>
-            )}
-
-            {canOpenMasterAccess && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeView === 'master_access') {
-                    setActiveView('portal');
-                  } else {
-                    setMasterInitialSubTab('usuarios');
-                    setActiveView('master_access');
-                  }
-                }}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeView === 'master_access'
-                    ? 'bg-[#0a2540] text-white shadow-xs'
-                    : 'border border-[#0a2540]/30 bg-[#dce5ef] text-[#0a2540] hover:bg-[#cbd7e6]'
-                }`}
-              >
-                {portalUser.role === 'master_admin' ? (
-                  <KeyRound className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <Users className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span className="hidden md:inline">
-                  {portalUser.role === 'master_admin' ? 'Cadastro Master' : 'Delegar Acessos'}
-                </span>
-              </button>
-            )}
-
-            <div
-              className={`border-l border-slate-200 pl-2.5 text-right ${
-                showUnitDashboardSidebar ? 'hidden 2xl:block' : 'hidden xl:block'
-              }`}
-            >
-              <p className="max-w-[130px] truncate text-xs font-semibold text-slate-900">
+            <div className="hidden border-l border-slate-200 pl-2.5 text-right md:block">
+              <p className="max-w-[150px] truncate text-xs font-semibold text-slate-900">
                 {portalUser.nome}
               </p>
               <p className="text-[10px] text-slate-500">{ROLE_LABELS[portalUser.role]}</p>
@@ -1831,7 +1771,23 @@ export default function App() {
               </div>
             }
           >
-            {activeView === 'radar' ? (
+            {activeView === 'home' ? (
+              <PortalHomeHub
+                portalUser={portalUser}
+                unitsCount={store.units.length}
+                adminUnitsCount={adminPermittedUnits.length}
+                institutionsCount={registeredInstitutions.length}
+                partnersCount={registeredPartners.length}
+                cloudInitialized={cloudInitialized}
+                isSyncingCloud={isSyncingCloud}
+                canOpenInstitutions={canOpenInstitutions}
+                canOpenLicitacoes={canOpenLicitacoes}
+                canOpenAdmin={Boolean(canOpenAdminFromHeader && activeAdminUnit)}
+                canOpenMasterAccess={canOpenMasterAccess}
+                onOpenModule={handleOpenHubModule}
+                onRefreshCloud={() => void refreshUnitsForUser(portalUser, true)}
+              />
+            ) : activeView === 'radar' ? (
               <RadarPrazosView
                 portalUser={portalUser}
                 units={store.units}
@@ -1930,6 +1886,8 @@ export default function App() {
                   onAuditAction={handleAuditAction}
                   onNotify={showToast}
                   onLockAdmin={() => {
+                    setSelectedUnitId(activeAdminUnit.id);
+                    updateUrlUnitParam(activeAdminUnit.id);
                     setActiveView('portal');
                   }}
                 />
@@ -2015,12 +1973,6 @@ export default function App() {
                 onSelectUnit={handleSelectPublicUnit}
                 onOpenNewUnitAdmin={() => handleOpenAdmin('unidades')}
                 onRefreshCloud={() => void refreshUnitsForUser(portalUser, true)}
-                canOpenLicitacoes={canOpenLicitacoes}
-                onOpenLicitacoes={() => {
-                  if (!enforceActiveSessionOrLogout()) return;
-                  setActiveView('licitacoes');
-                  setMobileNavOpen(false);
-                }}
               />
             )}
           </Suspense>

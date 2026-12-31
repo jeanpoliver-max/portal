@@ -4,7 +4,6 @@ import {
   Building2,
   CalendarRange,
   Edit3,
-  Gavel,
   MapPin,
   Plus,
   RefreshCw,
@@ -32,8 +31,6 @@ interface UnitSelectorViewProps {
   onEditUnit?: (unitId: string) => void;
   linkedPartnersCountByUnitId?: Record<string, number>;
   hydratedUnitIds?: string[];
-  canOpenLicitacoes?: boolean;
-  onOpenLicitacoes?: () => void;
 }
 
 export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
@@ -48,8 +45,6 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
   onEditUnit,
   linkedPartnersCountByUnitId,
   hydratedUnitIds,
-  canOpenLicitacoes = false,
-  onOpenLicitacoes,
 }) => {
   const [search, setSearch] = useState('');
   const [viewFilter, setViewFilter] = useState<
@@ -111,16 +106,6 @@ export const UnitSelectorView: React.FC<UnitSelectorViewProps> = ({
               <RefreshCw className="h-3.5 w-3.5" />
               {isSyncingCloud ? 'Atualizando...' : 'Atualizar da nuvem'}
             </button>
-            {canOpenLicitacoes && onOpenLicitacoes && (
-              <button
-                type="button"
-                onClick={onOpenLicitacoes}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#0F4C5C]/30 bg-[#e6f3f5] px-3.5 text-xs font-semibold text-[#0F4C5C] transition-colors hover:bg-[#d4eaee] cursor-pointer"
-              >
-                <Gavel className="h-3.5 w-3.5" />
-                Licitações
-              </button>
-            )}
             {canCreateUnit && (
               <button
                 type="button"

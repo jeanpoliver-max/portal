@@ -47,6 +47,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
+  const [logoFailed, setLogoFailed] = useState(false);
 
   const handleGoogleSignIn = async () => {
     setLocalError(null);
@@ -147,18 +148,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     <div className="bg-hemera-login flex min-h-screen flex-col justify-between px-4 py-8 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
         <div className="rounded-xl border border-[#48a6f7]/25 bg-white p-6 shadow-2xl shadow-slate-950/40 sm:p-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#00609e] text-white shadow-sm shadow-[#00609e]/30">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#00609e]">
-                Hemera Gestão em Saúde
-              </p>
-              <h1 className="font-display text-lg font-bold text-slate-900">
-                Portal Gerencial e Contratos
-              </h1>
-            </div>
+          <div className="flex flex-col items-center text-center">
+            {!logoFailed ? (
+              <img
+                src={`${import.meta.env.BASE_URL}assets/hemera-logo.png`}
+                alt="Hêmera Gestão — Governança, Estratégia e Performance"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="max-h-36 w-auto object-contain select-none"
+              />
+            ) : (
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#00609e] text-white shadow-sm shadow-[#00609e]/30">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div className="text-left">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#00609e]">
+                    Hemera Gestão em Saúde
+                  </p>
+                  <p className="font-display text-lg font-bold text-slate-900">
+                    Portal Gerencial
+                  </p>
+                </div>
+              </div>
+            )}
+            <h1 className="mt-3 font-display text-base font-bold text-slate-900">
+              Portal Gerencial e Contratos
+            </h1>
           </div>
 
           {mustChangePasswordUser ? (
