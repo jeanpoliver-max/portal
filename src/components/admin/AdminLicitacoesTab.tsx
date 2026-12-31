@@ -56,7 +56,7 @@ import {
 interface AdminLicitacoesTabProps {
   portalUser: PortalUser;
   units: DashboardUnitDatabase[];
-  activeUnitId: string;
+  activeUnitId?: string;
   institutions: Institution[];
   partners: Institution[];
   canDelete: boolean;
@@ -657,40 +657,45 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Faixa superior de ação com Importar Edital com IA */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#00609e]/25 bg-gradient-to-r from-[#f0f7fc] to-white p-5">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#00609e] text-white">
-            <Gavel className="h-5 w-5" />
+      {/* Cabeçalho do Módulo Independente de Licitações */}
+      <div className="rounded-xl border border-[#0F4C5C]/25 border-t-4 border-t-[#0F4C5C] bg-gradient-to-b from-[#eaf5f7]/90 to-white p-6 shadow-xs sm:p-7">
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0F4C5C] text-white shadow-xs">
+              <Gavel className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#0F4C5C]">
+                Hêmera Gestão · Módulo Independente
+              </p>
+              <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight text-slate-900">
+                Gestão de Licitações e Editais
+              </h1>
+              <p className="mt-1 max-w-2xl text-xs text-slate-600 sm:text-sm">
+                Centralize editais, credenciamentos, PDFs de resumo e pastas do Drive de forma independente das unidades, vinculando parceiros, instituições e projetos quando necessário.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="font-display text-base font-bold text-slate-900">
-              Módulo de Licitações e Análise de Editais
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Cadastre editais manualmente, leia o PDF diretamente no navegador ou importe o JSON gerado no Gemini gratuito para preenchimento automático.
-            </p>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            disabled={loading}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Atualizar
-          </button>
-          <button
-            type="button"
-            onClick={() => setAiModalOpen(true)}
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#00609e] px-4 text-xs font-semibold text-white shadow-xs hover:bg-[#004b7d] cursor-pointer"
-          >
-            <Sparkles className="h-4 w-4" />
-            Importar Edital (PDF / IA)
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Atualizar
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiModalOpen(true)}
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#0F4C5C] px-4 text-xs font-semibold text-white shadow-xs hover:bg-[#0b3a47] cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" />
+              Importar Edital (PDF / IA)
+            </button>
+          </div>
         </div>
       </div>
 
@@ -914,7 +919,7 @@ export const AdminLicitacoesTab: React.FC<AdminLicitacoesTabProps> = ({
               {units.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.unidade.nome}
-                  {u.id === activeUnitId ? ' (Ativa)' : ''}
+                  {activeUnitId && u.id === activeUnitId ? ' (Ativa)' : ''}
                 </option>
               ))}
             </select>

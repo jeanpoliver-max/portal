@@ -236,7 +236,6 @@ export interface FilterState {
 export type AdminSectionId =
   | 'unidades'
   | 'contratos'
-  | 'licitacoes'
   | 'indicadores_meta'
   | 'producao_especialidades'
   | 'producao_medica'

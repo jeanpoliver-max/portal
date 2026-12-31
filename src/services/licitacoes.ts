@@ -470,7 +470,7 @@ export async function saveLicitacao(
     } (${sharedPayload.status_analise})${
       newPdfChunks ? ` · PDF de resumo anexado (${resumo_pdf_nome})` : ''
     }${sharedPayload.preenchido_por_ia ? ' · Importada com IA' : ''}.`,
-    route: '/admin/licitacoes',
+    route: '/licitacoes',
     metadata: {
       modalidade: sharedPayload.modalidade,
       estado: sharedPayload.estado || null,
@@ -545,7 +545,7 @@ export async function downloadLicitacaoResumoPdf(
     action_summary: `Download do PDF de resumo (${fileName}) da licitação ${
       record.numero_edital || record.orgao
     }.`,
-    route: '/admin/licitacoes',
+    route: '/licitacoes',
   });
 }
 
@@ -570,7 +570,7 @@ export async function deleteLicitacao(
     target_entity: 'licitacoes',
     target_id: record.id,
     action_summary: `Excluída licitação ${record.numero_edital || record.orgao}.`,
-    route: '/admin/licitacoes',
+    route: '/licitacoes',
   });
 }
 

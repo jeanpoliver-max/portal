@@ -314,6 +314,15 @@ export function canUserAccessInstitutions(user: PortalUser | null | undefined): 
   return allowed.length > 0 && Boolean(perms?.can_view);
 }
 
+export function canUserAccessLicitacoes(user: PortalUser | null | undefined): boolean {
+  if (!user || !isPortalUserActiveAndValid(user)) return false;
+  return (
+    user.role === 'master_admin' ||
+    user.role === 'delegated_manager' ||
+    user.role === 'operator'
+  );
+}
+
 export function canUserAccessInstitution(
   user: PortalUser | null | undefined,
   institutionId: string

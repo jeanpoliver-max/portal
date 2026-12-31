@@ -9,6 +9,7 @@ import {
   CalendarClock,
   ClipboardList,
   FileText,
+  Gavel,
   GraduationCap,
   KeyRound,
   LayoutDashboard,
@@ -43,6 +44,11 @@ const MasterAccessPanel = lazy(() =>
 const RadarPrazosView = lazy(() =>
   import('./components/RadarPrazosView').then((m) => ({ default: m.RadarPrazosView }))
 );
+const AdminLicitacoesTab = lazy(() =>
+  import('./components/admin/AdminLicitacoesTab').then((m) => ({
+    default: m.AdminLicitacoesTab,
+  }))
+);
 import { auth, signOutAdmin } from './firebase';
 import {
   LGPD_CURRENT_VERSION,
@@ -63,6 +69,7 @@ import {
   acceptLgpdTerms,
   canUserAccessActivityReports,
   canUserAccessInstitutions,
+  canUserAccessLicitacoes,
   canUserOpenAdminArea,
   clearMustChangePasswordFlag,
   getEffectiveUnitPermissions,
@@ -176,7 +183,9 @@ export default function App() {
   const [pendingEmailVerifyUser, setPendingEmailVerifyUser] = useState<User | null>(null);
   const [showLgpdRoute, setShowLgpdRoute] = useState<boolean>(() => isLgpdUrl());
 
-  const [activeView, setActiveView] = useState<'portal' | 'admin' | 'master_access' | 'institutions' | 'partners' | 'radar'>('portal');
+  const [activeView, setActiveView] = useState<
+    'portal' | 'admin' | 'master_access' | 'institutions' | 'partners' | 'radar' | 'licitacoes'
+  >('portal');
   const [masterInitialSubTab, setMasterInitialSubTab] = useState<'usuarios' | 'auditoria'>(
     'usuarios'
   );
@@ -603,6 +612,8 @@ export default function App() {
       ? '/instituicoes'
       : activeView === 'partners'
       ? '/clientes-parceiros'
+      : activeView === 'licitacoes'
+      ? '/licitacoes'
       : activeView === 'radar'
       ? '/radar-prazos'
       : activeView === 'master_access'
@@ -619,7 +630,8 @@ export default function App() {
     const unitObj = store.units.find(
       (u) => u.id === (activeView === 'admin' ? adminUnitId : selectedUnitId)
     );
-    const targetUnitLabel = unitObj ? unitObj.unidade.nome : 'portal';
+    const targetUnitLabel =
+      activeView === 'licitacoes' ? 'portal-licitacoes' : unitObj ? unitObj.unidade.nome : 'portal';
 
     void recordAuditEvent({
       actor: portalUser,
@@ -627,6 +639,8 @@ export default function App() {
       target_project_or_unit: targetUnitLabel,
       target_entity: showLgpdRoute
         ? 'lgpd'
+        : activeView === 'licitacoes'
+        ? 'licitacoes'
         : activeView === 'master_access'
         ? 'cadastro_master'
         : activeView === 'admin'
@@ -681,6 +695,20 @@ export default function App() {
 
   const canOpenInstitutions = Boolean(
     portalUser && canUserAccessInstitutions(portalUser)
+  );
+
+  const canOpenLicitacoes = Boolean(
+    portalUser && canUserAccessLicitacoes(portalUser)
+  );
+
+  const registeredInstitutions = useMemo(
+    () => authorizedInstitutions.filter((inst) => inst.entity_type !== 'parceiro'),
+    [authorizedInstitutions]
+  );
+
+  const registeredPartners = useMemo(
+    () => authorizedInstitutions.filter((inst) => inst.entity_type === 'parceiro'),
+    [authorizedInstitutions]
   );
 
   const canAccessActivityReports = useMemo(
@@ -1471,6 +1499,8 @@ export default function App() {
       ? 'bg-hemera-view-institutions'
       : activeView === 'partners'
       ? 'bg-hemera-view-partners'
+      : activeView === 'licitacoes'
+      ? 'bg-hemera-view-licitacoes'
       : activeView === 'admin'
       ? 'bg-hemera-view-admin'
       : activeView === 'master_access'
@@ -1484,6 +1514,8 @@ export default function App() {
       ? 'border-b-2 border-[#1d4ed8]'
       : activeView === 'partners'
       ? 'border-b-2 border-[#0e7490]'
+      : activeView === 'licitacoes'
+      ? 'border-b-2 border-[#0F4C5C]'
       : activeView === 'admin'
       ? 'border-b-2 border-[#1e3a8a]'
       : activeView === 'master_access'
@@ -1497,6 +1529,8 @@ export default function App() {
       ? 'text-[#1d4ed8]'
       : activeView === 'partners'
       ? 'text-[#0e7490]'
+      : activeView === 'licitacoes'
+      ? 'text-[#0F4C5C]'
       : activeView === 'admin'
       ? 'text-[#1e3a8a]'
       : activeView === 'master_access'
@@ -1577,6 +1611,8 @@ export default function App() {
                   ? 'Instituições'
                   : activeView === 'partners'
                   ? 'Clientes e Parceiros'
+                  : activeView === 'licitacoes'
+                  ? 'Licitações e Editais'
                   : activeView === 'radar'
                   ? 'Radar de Vigências e Prazos'
                   : activeView === 'master_access'
@@ -1660,6 +1696,26 @@ export default function App() {
                   <span className="hidden sm:inline">Clientes e Parceiros</span>
                 </button>
               </>
+            )}
+
+            {canOpenLicitacoes && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!enforceActiveSessionOrLogout()) return;
+                  setActiveView(activeView === 'licitacoes' ? 'portal' : 'licitacoes');
+                  setMobileNavOpen(false);
+                }}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === 'licitacoes'
+                    ? 'bg-[#0F4C5C] text-white shadow-xs'
+                    : 'border border-[#0F4C5C]/30 bg-[#e2f1f3] text-[#0F4C5C] hover:bg-[#cfe7ea]'
+                }`}
+                title="Módulo independente de Licitações e Editais"
+              >
+                <Gavel className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Licitações</span>
+              </button>
             )}
 
             {canOpenAdminFromHeader && activeAdminUnit && (
@@ -1822,6 +1878,16 @@ export default function App() {
                 onOpenUnit={handleOpenUnitFromModule}
                 onToast={showToast}
               />
+            ) : activeView === 'licitacoes' && canOpenLicitacoes ? (
+              <AdminLicitacoesTab
+                portalUser={portalUser}
+                units={store.units}
+                activeUnitId={selectedUnitId || undefined}
+                institutions={registeredInstitutions}
+                partners={registeredPartners}
+                canDelete={canOpenLicitacoes}
+                onNotify={showToast}
+              />
             ) : activeView === 'master_access' && canOpenMasterAccess ? (
               <MasterAccessPanel
                 currentUser={portalUser}
@@ -1949,6 +2015,12 @@ export default function App() {
                 onSelectUnit={handleSelectPublicUnit}
                 onOpenNewUnitAdmin={() => handleOpenAdmin('unidades')}
                 onRefreshCloud={() => void refreshUnitsForUser(portalUser, true)}
+                canOpenLicitacoes={canOpenLicitacoes}
+                onOpenLicitacoes={() => {
+                  if (!enforceActiveSessionOrLogout()) return;
+                  setActiveView('licitacoes');
+                  setMobileNavOpen(false);
+                }}
               />
             )}
           </Suspense>
